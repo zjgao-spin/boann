@@ -1,0 +1,9 @@
+{
+  "id": "foliolark-papers",
+  "name": "FolioLark Papers",
+  "version": "0.1.0",
+  "minAppVersion": "1.13.0",
+  "description": "Read Zotero PDFs beside Markdown notes, import annotations, and jump from each highlight back to its page.",
+  "author": "FolioLark Papers contributors",
+  "isDesktopOnly": true
+}

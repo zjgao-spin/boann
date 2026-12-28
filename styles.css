@@ -1,0 +1,279 @@
+.zs-bar,
+.zs-foot,
+.zs-colors,
+.zs-bar button.zs-add {
+  display: flex;
+  align-items: center;
+}
+.zs-bar {
+  position: fixed;
+  z-index: 9999;
+  padding: 5px 6px;
+  background: var(--background-primary);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 12px;
+  box-shadow:
+    0 3px 14px #0002,
+    0 1px 3px #0001;
+  color: var(--text-normal);
+}
+.zs-colors button,
+.zs-bar button.zs-add {
+  padding: 0;
+  box-shadow: none;
+  background: transparent;
+  height: 28px;
+  border: none;
+  cursor: pointer;
+}
+.zs-colors button {
+  width: 27px;
+  display: grid;
+  place-items: center;
+}
+.zs-colors button:before {
+  display: block;
+  content: '';
+  width: 15px;
+  height: 15px;
+  background: var(--ink);
+  border-radius: 50%;
+  transition: transform 0.12s;
+  box-shadow: inset 0 0 0 1px #0000000b;
+}
+.zs-colors button:hover:before {
+  transform: scale(1.16);
+}
+.zs-colors button[aria-pressed='true']:before {
+  outline: 1.5px solid var(--ink);
+  outline-offset: 2px;
+}
+.zs-divider {
+  height: 16px;
+  width: 1px;
+  background: var(--background-modifier-border);
+  margin: 0 5px;
+}
+.zs-bar button.zs-add {
+  font-size: 13px;
+  font-weight: 500;
+  padding: 0 8px;
+  gap: 6px;
+  border-radius: 7px;
+}
+.zs-bar button.zs-add:hover {
+  background: var(--background-modifier-hover);
+}
+.zs-add svg {
+  width: 14px;
+  height: 14px;
+}
+.modal.zs-note {
+  width: min(400px, 92vw);
+  padding: 21px 23px 17px;
+  border-radius: 16px;
+  background: var(--background-primary);
+}
+.zs-note .modal-title {
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+.zs-note .modal-title span {
+  font-size: 12px;
+  font-weight: 400;
+  margin-left: 10px;
+  color: var(--text-muted);
+}
+.zs-note .zs-excerpt {
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--text-muted);
+  border-left: 3px solid;
+  padding: 1px 12px;
+  max-height: 90px;
+  overflow: auto;
+  margin: 3px 0 14px;
+  overflow-wrap: anywhere;
+}
+.zs-note textarea,
+.zs-note textarea:focus {
+  display: block;
+  width: 100%;
+  min-height: 98px;
+  padding: 5px 0;
+  font: inherit;
+  font-size: 15px;
+  line-height: 1.5;
+  resize: vertical;
+  border: 0;
+  outline: none;
+  box-shadow: none;
+  background: transparent;
+}
+.zs-foot {
+  justify-content: space-between;
+  margin-top: 12px;
+  border-top: 1px solid var(--background-modifier-border);
+  padding-top: 14px;
+}
+.zs-foot button.zs-save {
+  border: 0;
+  border-radius: 8px;
+  padding: 0 17px;
+  background: var(--text-normal);
+  color: var(--background-primary);
+  box-shadow: none;
+  font-size: 13px;
+  cursor: pointer;
+}
+.zs-foot button.zs-save:hover {
+  opacity: 0.84;
+}
+.zs-bar {
+  padding-bottom: 25px;
+  max-width: calc(100vw - 16px);
+}
+.zs-hint {
+  position: absolute;
+  bottom: 5px;
+  left: 14px;
+  font-weight: 500;
+  font-size: 11px;
+  color: var(--text-muted);
+  letter-spacing: 0.015em;
+}
+.zs-hint:before {
+  content: '';
+  display: inline-block;
+  background: var(--ink, var(--text-faint));
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  vertical-align: middle;
+  margin-right: 6px;
+}
+.zs-caption {
+  font-size: 12px;
+  color: var(--text-muted);
+  margin: 8px 0 -6px 4px;
+}
+.modal.zs-note {
+  width: min(440px, 94vw);
+}
+.zs-foot,
+.zs-colors {
+  flex-wrap: wrap;
+}
+.zs-library .modal-content input {
+  width: 65%;
+  margin-right: 3%;
+}
+.zs-library select {
+  width: 32%;
+}
+.zs-list {
+  margin-top: 16px;
+  max-height: 54vh;
+  overflow: auto;
+}
+.zs-list button {
+  display: block;
+  white-space: normal;
+  text-align: left;
+  width: 100%;
+  height: auto;
+  border: 0;
+  border-left: 3px solid;
+  border-radius: 0 8px 8px 0;
+  background: var(--background-secondary);
+  box-shadow: none;
+  margin: 0 0 10px;
+  padding: 12px 16px;
+  cursor: pointer;
+}
+.zs-list button:hover {
+  background: var(--background-modifier-hover);
+}
+.zs-list strong {
+  font-size: 12px;
+  color: var(--text-muted);
+  font-weight: 600;
+}
+.zs-list button div {
+  white-space: pre-line;
+  font-size: 14px;
+  line-height: 1.55;
+  margin-top: 5px;
+  display: -webkit-box;
+  -webkit-line-clamp: 5;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.callout[data-callout^='zs-'] {
+  border: 0;
+  border-left: 3px solid rgb(var(--callout-color));
+  border-radius: 0 9px 9px 0;
+  padding: 13px 17px;
+  background: rgba(var(--callout-color), 0.075);
+  margin: 1em 0;
+}
+.callout[data-callout^='zs-'] .callout-title {
+  align-items: center;
+  font-size: 0.82em;
+  letter-spacing: 0.015em;
+  color: var(--text-normal);
+  gap: 8px;
+}
+.callout[data-callout^='zs-'] .callout-title a {
+  color: var(--text-muted);
+  font-weight: 500;
+}
+.callout[data-callout^='zs-'] .callout-content p {
+  margin: 0.5em 0 0;
+  line-height: 1.6;
+}
+.callout[data-callout^='zs-'] .callout-content p + p {
+  padding-top: 0.6em;
+  border-top: 1px solid rgba(var(--callout-color), 0.26);
+}
+.callout[data-callout^='zs-'] .callout-content strong {
+  font-size: 0.85em;
+  color: var(--text-muted);
+}
+.callout[data-callout='zs-key'] {
+  --callout-color: 223, 175, 50;
+  --callout-icon: lucide-star;
+}
+.callout[data-callout='zs-method'] {
+  --callout-color: 81, 166, 133;
+  --callout-icon: lucide-flask-conical;
+}
+.callout[data-callout='zs-result'] {
+  --callout-color: 94, 147, 215;
+  --callout-icon: lucide-chart-column;
+}
+.callout[data-callout='zs-question'] {
+  --callout-color: 207, 111, 148;
+  --callout-icon: lucide-circle-help;
+}
+.callout[data-callout='zs-theory'] {
+  --callout-color: 155, 124, 215;
+  --callout-icon: lucide-brain;
+}
+.callout[data-callout='zs-application'] {
+  --callout-color: 225, 136, 60;
+  --callout-icon: lucide-lightbulb;
+}
+.callout[data-callout='zs-reference'] {
+  --callout-color: 60, 168, 180;
+  --callout-icon: lucide-book-open;
+}
+.callout[data-callout='zs-limit'] {
+  --callout-color: 209, 93, 91;
+  --callout-icon: lucide-triangle-alert;
+}
+.callout[data-callout='zs-zotero'] {
+  --callout-color: 136, 143, 157;
+  --callout-icon: lucide-quote;
+}
