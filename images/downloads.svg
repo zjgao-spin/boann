@@ -1,30 +1,30 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1040" height="430" viewBox="0 0 1040 430" role="img" aria-labelledby="heading description">
 <title id="heading">Boann download history</title>
-<desc id="description">GitHub downloads on record as of 2026-12-28 UTC. main.js 2. Desktop ZIP 3. Counts include updates, automated checks and repeat downloads.</desc>
+<desc id="description">GitHub downloads on record as of 2026-12-28 UTC. main.js 8. Desktop ZIP 6. Counts include updates, automated checks and repeat downloads.</desc>
 <rect width="1040" height="430" fill="#faf8f1" rx="18"/>
 <g font-family="Segoe UI,Arial,sans-serif">
 <text x="36" y="50" font-size="32" font-weight="500" fill="#182f46" text-anchor="start" font-family="Georgia,serif">Release downloads</text>
 <text x="1004" y="47" font-size="17" font-weight="400" fill="#526575" text-anchor="end" >GitHub  /  2026-12-28 UTC</text>
 <rect x="36" y="78" width="472" height="267" rx="14" fill="#fffefa" stroke="#e3dfd4"/>
 <text x="60" y="114" font-size="19" font-weight="600" fill="#13796e" text-anchor="start" >Plugin file · main.js</text>
-<text x="60" y="161" font-size="39" font-weight="600" fill="#182f46" text-anchor="start" >2</text>
-<text x="82" y="197" font-size="15" font-weight="400" fill="#526575" text-anchor="end" >3</text>
+<text x="60" y="161" font-size="39" font-weight="600" fill="#182f46" text-anchor="start" >8</text>
+<text x="82" y="197" font-size="15" font-weight="400" fill="#526575" text-anchor="end" >8</text>
 <path d="M94 192H476" stroke="#dddcd3"/>
 <text x="82" y="295" font-size="15" font-weight="400" fill="#526575" text-anchor="end" >0</text>
 <path d="M94 290H476" stroke="#dddcd3"/>
 <text x="285.0" y="323" font-size="15" font-weight="400" fill="#526575" text-anchor="middle" >2026-12-28</text>
-<circle cx="285.00" cy="224.67" r="10" fill="#13796e" opacity=".14"/>
-<circle cx="285.00" cy="224.67" r="5" fill="#13796e"/>
+<circle cx="285.00" cy="192.00" r="10" fill="#13796e" opacity=".14"/>
+<circle cx="285.00" cy="192.00" r="5" fill="#13796e"/>
 <rect x="532" y="78" width="472" height="267" rx="14" fill="#fffefa" stroke="#e3dfd4"/>
 <text x="556" y="114" font-size="19" font-weight="600" fill="#ad6c13" text-anchor="start" >Desktop ZIP</text>
-<text x="556" y="161" font-size="39" font-weight="600" fill="#182f46" text-anchor="start" >3</text>
-<text x="578" y="197" font-size="15" font-weight="400" fill="#526575" text-anchor="end" >3</text>
+<text x="556" y="161" font-size="39" font-weight="600" fill="#182f46" text-anchor="start" >6</text>
+<text x="578" y="197" font-size="15" font-weight="400" fill="#526575" text-anchor="end" >8</text>
 <path d="M590 192H972" stroke="#dddcd3"/>
 <text x="578" y="295" font-size="15" font-weight="400" fill="#526575" text-anchor="end" >0</text>
 <path d="M590 290H972" stroke="#dddcd3"/>
 <text x="781.0" y="323" font-size="15" font-weight="400" fill="#526575" text-anchor="middle" >2026-12-28</text>
-<circle cx="781.00" cy="192.00" r="10" fill="#ad6c13" opacity=".14"/>
-<circle cx="781.00" cy="192.00" r="5" fill="#ad6c13"/>
+<circle cx="781.00" cy="216.50" r="10" fill="#ad6c13" opacity=".14"/>
+<circle cx="781.00" cy="216.50" r="5" fill="#ad6c13"/>
 <text x="36" y="379" font-size="18" font-weight="600" fill="#182f46" text-anchor="start" >First snapshot · Trend lines appear after the next UTC day is recorded.</text>
 <text x="36" y="407" font-size="16" font-weight="400" fill="#526575" text-anchor="start" >File requests include updates, repeat downloads and automated checks. One person can download more than once.</text>
 </g></svg>
