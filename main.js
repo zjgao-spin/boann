@@ -67,10 +67,19 @@ class PaperPicker extends SuggestModal {
   }
 }
 
+const defaultOpacity = 22
 function preferences(data) {
   return {
     focus: data?.focus === 'pdf' ? 'pdf' : 'note',
     category: slugs.includes(data?.category) ? data.category : 'key',
+    opacity:
+      Number.isInteger(data?.opacity) &&
+      data.opacity >= 10 &&
+      data.opacity <= 60 &&
+      data.opacity % 2 === 0
+        ? data.opacity
+        : defaultOpacity,
+    referencePreview: data?.referencePreview !== false,
     autoImport: data?.autoImport !== false,
   }
 }
@@ -114,6 +123,30 @@ class PaperSettings extends PluginSettingTab {
               options: Object.fromEntries(
                 slugs.map((slug, i) => [slug, names[i]]),
               ),
+            },
+          },
+          {
+            name: 'Highlight opacity',
+            desc: 'Lower values make PDF highlights more transparent.',
+            aliases: ['transparency', 'color'],
+            control: {
+              type: 'slider',
+              key: 'opacity',
+              min: 10,
+              max: 60,
+              step: 2,
+              defaultValue: defaultOpacity,
+              displayFormat: (value) => value + '%',
+            },
+          },
+          {
+            name: 'Reference preview',
+            desc: 'Click a citation such as [12] to see its reference beside the text. Press Esc to close.',
+            aliases: ['citation', 'bibliography'],
+            control: {
+              type: 'toggle',
+              key: 'referencePreview',
+              defaultValue: true,
             },
           },
         ],
@@ -246,6 +279,8 @@ module.exports = class ReadingDesk extends Plugin {
     if (!Object.prototype.hasOwnProperty.call(next, key) || next[key] !== value)
       return Promise.resolve()
     this.settings = next
+    if (key === 'opacity') this.marks.applyOpacity()
+    if (!next.referencePreview) this.marks.references.close()
     this.saving = this.saving.then(async () => {
       try {
         await this.saveData(next)
@@ -253,6 +288,7 @@ module.exports = class ReadingDesk extends Plugin {
       } catch {
         if (this.settings === next) {
           this.settings = this.savedSettings
+          this.marks.applyOpacity()
           new Notice(
             'Could not save preferences. Check vault permissions and try again.',
           )
@@ -718,6 +754,481 @@ class Comment extends Modal {
     update()
   }
 }
+// Reference links in a PDF use named destinations rather than web URLs.
+// Restrict interception to bibliographic names or an actual bracketed number.
+function citationKey(href) {
+  if (typeof href !== 'string' || !href.startsWith('#')) return null
+  let name
+  try {
+    name = decodeURIComponent(href.slice(1))
+  } catch {
+    return null
+  }
+  if (!name || /^(?:page=|https?:|\[)/i.test(name)) return null
+  const match = name.match(
+    /(?:^|[._:-])(?:bib(?:ref|item|id)?|bibr|cite|cit|ref(?:erence)?|CR|bb|r|b)[._:-]?(\d{1,6})$/i,
+  )
+  if (match) return { name, number: Number(match[1]) || null }
+  if (/^(?:cite|bibitem|bibref|bibr|bib|citation)[.:_-].+/i.test(name))
+    return { name, number: null }
+  return null
+}
+async function resolveReference(pdfDocument, dest) {
+  if (typeof dest === 'string') dest = await pdfDocument.getDestination(dest)
+  if (!Array.isArray(dest) || dest.length < 2) throw Error('No destination')
+  const ref = dest[0]
+  const index =
+    ref && typeof ref === 'object' ? await pdfDocument.getPageIndex(ref) : ref
+  if (
+    !Number.isSafeInteger(index) ||
+    index < 0 ||
+    index >= pdfDocument.numPages
+  )
+    throw Error('Invalid destination page')
+  return { page: index + 1, dest }
+}
+
+// PDF coordinates start at the lower left. Work in unscaled viewport units
+// for both text layout and the fallback rendering of the original page.
+function referencePoint(viewport, dest) {
+  const kind = dest?.[1]?.name
+  const x = dest?.[2],
+    y = kind === 'FitR' ? dest[5] : dest?.[3]
+  if ((kind === 'FitH' || kind === 'FitBH') && Number.isFinite(x))
+    return { x: null, y: viewport.convertToViewportPoint(0, x)[1] }
+  if (!['XYZ', 'FitR'].includes(kind) || !Number.isFinite(y)) return null
+  const point = viewport.convertToViewportPoint(Number.isFinite(x) ? x : 0, y)
+  return { x: Number.isFinite(x) ? point[0] : null, y: point[1] }
+}
+function referenceItems(viewport, items) {
+  const result = []
+  for (const item of items) {
+    if (!item.str?.trim() || !item.transform || item.dir === 'ttb') continue
+    const [x, y] = viewport.convertToViewportPoint(
+      item.transform[4],
+      item.transform[5],
+    )
+    const text = item.str.trim()
+    const h = Math.abs(item.height) || 10
+    if (![x, y, h, item.width].every(Number.isFinite)) continue
+    const label = text.match(
+      /^(?:\[\s*(\d{1,4})\s*\]|\(?(\d{1,4})[.)](?=\s|$)|(\d{1,4})$)/,
+    )
+    result.push({
+      x,
+      y,
+      h,
+      w: item.width,
+      text,
+      number: label ? Number(label[1] || label[2] || label[3]) : null,
+    })
+  }
+  return result
+}
+
+// Stop at the next label in the same column. When a boundary is uncertain
+// use a visual crop instead of guessing where a citation ends.
+function referenceEntry(items, point, number, width) {
+  const labels = items.filter((t) => t.number && t.number < 10000)
+  const close = (t) =>
+    !point ||
+    (Math.abs(t.y - point.y) <= t.h * 2.2 &&
+      (point.x == null || Math.abs(t.x - point.x) <= Math.max(36, t.h * 4)))
+  const candidates = labels.filter(
+    (t) => close(t) && (!number || t.number === number),
+  )
+  if (!candidates.length) return null
+  if (point)
+    candidates.sort((a, b) => Math.abs(a.y - point.y) - Math.abs(b.y - point.y))
+  for (const start of candidates) {
+    const aligned = (t) => Math.abs(t.x - start.x) < Math.max(9, start.h * 1.4)
+    const next = labels
+      .filter(
+        (t) =>
+          aligned(t) &&
+          t.number === start.number + 1 &&
+          t.y > start.y + start.h * 0.6,
+      )
+      .sort((a, b) => a.y - b.y)[0]
+    const prior = labels.some(
+      (t) =>
+        aligned(t) &&
+        t.number === start.number - 1 &&
+        t.y < start.y - start.h * 0.6,
+    )
+    if (!point && !prior && !next) continue
+    const marker = { x: start.x, y: start.y, number: start.number }
+    if (!next || next.y - start.y > start.h * 18) return marker
+    const column = labels.filter(
+      (t) =>
+        t.x > start.x + width * 0.28 &&
+        t.x < start.x + width * 0.65 &&
+        t.number > start.number &&
+        Math.abs(t.h - start.h) < 3,
+    )
+    const edge = column.length
+      ? Math.min(...column.map((t) => t.x)) - 2
+      : start.x < width * 0.27 &&
+          items.some(
+            (t) =>
+              t.x > width * 0.49 && t.x < width * 0.63 && t.w > width * 0.23,
+          )
+        ? width * 0.5
+        : width
+    const fragments = items.filter(
+      (t) =>
+        t.x >= start.x - 2 &&
+        t.x < edge &&
+        t.y >= start.y - start.h * 0.42 &&
+        t.y < next.y - start.h * 0.5,
+    )
+    // If an apparent column break cuts through a line, show the source image.
+    if (fragments.some((t) => t.x + t.w > edge + 4)) return marker
+    const lines = []
+    for (const part of fragments.sort((a, b) => a.y - b.y)) {
+      if (!lines.length || part.y - lines.at(-1)[0].y > start.h * 0.45)
+        lines.push([])
+      lines.at(-1).push(part)
+    }
+    const text = lines
+      .map((line) => {
+        let value = '',
+          right = -Infinity
+        for (const t of line.sort((a, b) => a.x - b.x)) {
+          if (value && t.x - right > start.h * 0.12) value += ' '
+          value += t.text
+          right = t.x + t.w
+        }
+        return value
+      })
+      .join('\n')
+      .replace(/^(?:\[\s*\d{1,4}\s*\]|\(?\d{1,4}[.)]?)[ \t]*/, '')
+      .replace(/(\p{Ll})-\n(\p{Ll})/gu, '$1$2')
+      .replace(/\s+/g, ' ')
+      .trim()
+    if (text.length < 16 || text.length > 2000) return marker
+    return { ...marker, text }
+  }
+  return null
+}
+
+function bracketAt(doc, event, layer) {
+  const { clientX: x, clientY: y } = event
+  const pos = doc.caretPositionFromPoint?.(x, y)
+  const range = pos ? null : doc.caretRangeFromPoint?.(x, y)
+  const node = pos?.offsetNode || range?.startContainer
+  const offset = pos?.offset ?? range?.startOffset
+  if (node?.nodeType !== 3 || !layer.contains(node)) return null
+  for (const hit of node.nodeValue.matchAll(/[\[［]\s*(\d{1,4})\s*[\]］]/g)) {
+    if (offset < hit.index || offset > hit.index + hit[0].length) continue
+    const test = doc.createRange()
+    test.setStart(node, hit.index)
+    test.setEnd(node, hit.index + hit[0].length)
+    const box = test.getBoundingClientRect()
+    if (
+      x >= box.left - 1 &&
+      x <= box.right + 1 &&
+      y >= box.top - 1 &&
+      y <= box.bottom + 1
+    )
+      return Number(hit[1]) || null
+  }
+  return null
+}
+
+class ReferencePreview {
+  constructor(marks) {
+    this.marks = marks
+  }
+  bind(doc) {
+    const p = this.marks.p
+    p.registerDomEvent(doc, 'click', (event) => this.handle(event, doc), true)
+    p.registerDomEvent(
+      doc,
+      'mousedown',
+      (event) => {
+        const current = this.active
+        if (current && !current.el.contains(event.target)) this.close()
+      },
+      true,
+    )
+    p.registerDomEvent(doc, 'keydown', (event) => {
+      if (event.key === 'Escape' && this.active?.doc === doc) this.close()
+    })
+    if (doc.defaultView)
+      p.registerDomEvent(doc.defaultView, 'resize', () => {
+        if (this.active?.doc === doc) this.place(this.active)
+      })
+  }
+  close() {
+    const active = this.active
+    if (!active) return
+    this.active = null
+    active.task?.cancel()
+    active.el.remove()
+  }
+  check() {
+    const s = this.active
+    if (s && !this.current(s)) this.close()
+  }
+  current(s) {
+    return (
+      this.active === s &&
+      !this.marks.dead &&
+      s.leaf.view.file === s.file &&
+      !!s.leaf.view.containerEl.offsetWidth &&
+      this.marks.viewer(s.leaf)?.pdfDocument === s.pdf
+    )
+  }
+  handle(event, doc) {
+    if (
+      this.marks.dead ||
+      this.marks.p.settings?.referencePreview === false ||
+      event.button !== 0 ||
+      event.defaultPrevented ||
+      event.altKey ||
+      event.metaKey ||
+      event.ctrlKey ||
+      event.shiftKey
+    )
+      return
+    const target = event.target
+    const link = target.closest?.('.annotationLayer .linkAnnotation a')
+    const text = target.closest?.('.textLayer')
+    if (!link && !text) return
+    if (
+      !link &&
+      (event.detail > 1 || doc.getSelection()?.isCollapsed === false)
+    )
+      return
+    const page = target.closest('.page[data-page-number]')
+    if (!page) return
+    const leaf = this.marks
+      .leaves()
+      .find((l) => l.view.containerEl.contains(page))
+    if (!leaf) return
+    const pdf = this.marks.viewer(leaf)?.pdfDocument
+    if (!pdf) return
+    const href = link?.getAttribute('href')
+    if (link && !href?.startsWith('#')) return
+    const key = citationKey(href)
+    const explicit = link && !key && this.linkNumber(link, page)
+    const number =
+      key?.number || explicit || (text && bracketAt(doc, event, text))
+    if (!key && !number) return
+    event.preventDefault()
+    event.stopImmediatePropagation()
+    this.show({
+      doc,
+      leaf,
+      pdf,
+      file: leaf.view.file,
+      link,
+      number,
+      name: key?.name,
+      sourcePage: Number(page.dataset.pageNumber),
+      x: event.clientX,
+      y: event.clientY,
+    })
+  }
+  // Some publishers use arbitrary link IDs or an explicit PDF destination.
+  // Confirm the printed [n] overlaps that link before intercepting it.
+  linkNumber(link, page) {
+    const box = link.getBoundingClientRect()
+    if (!box.width || !box.height) return null
+    for (const span of page.querySelectorAll('.textLayer span')) {
+      const node = span.firstChild
+      if (node?.nodeType !== 3 || !node.nodeValue.includes('[')) continue
+      const line = span.getBoundingClientRect()
+      if (line.bottom < box.top || line.top > box.bottom) continue
+      for (const match of node.nodeValue.matchAll(/\[\s*(\d{1,4})\s*\]/g)) {
+        const range = link.ownerDocument.createRange()
+        range.setStart(node, match.index)
+        range.setEnd(node, match.index + match[0].length)
+        const r = range.getBoundingClientRect()
+        if (
+          r.left < box.right &&
+          r.right > box.left &&
+          r.top < box.bottom &&
+          r.bottom > box.top
+        )
+          return Number(match[1])
+      }
+    }
+    return null
+  }
+  place(s) {
+    const { innerWidth: w, innerHeight: h } = s.doc.defaultView
+    const pane = s.leaf.view.containerEl.getBoundingClientRect()
+    const width = s.el.offsetWidth,
+      height = s.el.offsetHeight
+    const right = pane.right - width - 16,
+      left = pane.left + 16
+    const x = s.x > right - 18 && s.x - left > width + 18 ? left : right
+    let y = s.y - 48
+    if (s.x >= x - 10 && s.x <= x + width + 10)
+      y = s.y + height + 32 < h ? s.y + 18 : s.y - height - 18
+    s.el.style.left = Math.max(10, Math.min(w - width - 10, x)) + 'px'
+    s.el.style.top = Math.max(10, Math.min(h - height - 10, y)) + 'px'
+  }
+  show(s) {
+    this.close()
+    this.active = s
+    const el = (s.el = s.doc.body.createDiv({
+      cls: 'boann-ref',
+      attr: { role: 'region', 'aria-label': 'Reference preview' },
+    }))
+    const header = el.createDiv('boann-ref-head')
+    s.label = header.createEl('strong', {
+      text: s.number ? 'Reference ' + s.number : 'Reference',
+    })
+    s.pageLabel = header.createSpan()
+    const close = header.createEl('button', {
+      attr: { 'aria-label': 'Close reference preview', title: 'Close (Esc)' },
+    })
+    require('obsidian').setIcon(close, 'x')
+    close.onclick = () => this.close()
+    s.body = el.createDiv({
+      cls: 'boann-ref-body',
+      attr: { 'aria-live': 'polite' },
+      text: 'Finding reference…',
+    })
+    s.footer = el.createDiv('boann-ref-footer')
+    this.place(s)
+    return this.load(s).catch(() => {
+      if (!this.current(s)) return
+      s.body.setText(
+        'Reference unavailable. Try the PDF’s original link or check its bibliography.',
+      )
+      this.place(s)
+    })
+  }
+  async linked(s) {
+    if (s.name) {
+      try {
+        return await resolveReference(s.pdf, s.name)
+      } catch {}
+    }
+    if (!this.current(s)) return
+    const id = s.link?.closest('[data-annotation-id]')?.dataset.annotationId
+    if (!id) return
+    const source = await s.pdf.getPage(s.sourcePage)
+    const annotations = await source.getAnnotations({ intent: 'display' })
+    const hit = annotations.find(
+      (a) =>
+        a.id === id && a.subtype === 'Link' && a.dest && !a.url && !a.action,
+    )
+    return hit ? resolveReference(s.pdf, hit.dest) : null
+  }
+  async load(s) {
+    const resolved = s.link ? await this.linked(s).catch(() => null) : null
+    if (!this.current(s)) return
+    const last = s.pdf.numPages
+    // Only look at the final 16 pages on a plain-number click. No indexing
+    // at startup, no web lookup and no cross-document search.
+    const first = resolved?.page || last
+    const stop = resolved?.page || Math.max(1, s.sourcePage, last - 15)
+    for (let page = first; page >= stop && this.current(s); page--) {
+      const target = await s.pdf.getPage(page)
+      if (!this.current(s)) return
+      const vp = target.getViewport({ scale: 1 })
+      const point = referencePoint(vp, resolved?.dest)
+      let entry
+      if (!vp.rotation && (s.number || point)) {
+        const content = await target.getTextContent().catch(() => null)
+        if (!this.current(s)) return
+        if (content)
+          entry = referenceEntry(
+            referenceItems(vp, content.items),
+            point,
+            s.number,
+            vp.width,
+          )
+      }
+      if (!resolved && !entry) continue
+      s.pageLabel.setText('p. ' + page)
+      if (entry?.number) s.label.setText('Reference ' + entry.number)
+      s.body.empty()
+      const go = s.footer.createEl('button', {
+        text: 'Open page',
+        cls: 'boann-ref-go',
+      })
+      go.onclick = () => {
+        if (!this.current(s)) return this.close()
+        this.close()
+        const viewer = this.marks.viewer(s.leaf)
+        if (resolved)
+          viewer.scrollPageIntoView({
+            pageNumber: page,
+            destArray: resolved.dest,
+          })
+        else {
+          const [x, y] = vp.convertToPdfPoint(
+            Math.max(0, entry.x - 6),
+            Math.max(0, entry.y - 20),
+          )
+          viewer.scrollPageIntoView({
+            pageNumber: page,
+            destArray: [null, { name: 'XYZ' }, x, y, null],
+          })
+        }
+      }
+      if (entry?.text) {
+        s.body.setText(entry.text)
+        const copy = s.footer.createEl('button', { text: 'Copy reference' })
+        copy.onclick = async () => {
+          try {
+            await s.doc.defaultView.navigator.clipboard.writeText(entry.text)
+            copy.setText('Copied')
+          } catch {
+            new Notice('Select the reference text to copy it manually.')
+          }
+        }
+      } else {
+        await this.pagePreview(s, target, vp, entry || point)
+      }
+      if (this.current(s)) this.place(s)
+      return
+    }
+    if (this.current(s)) {
+      s.body.setText(
+        'No matching reference found in the last 16 pages. Check the bibliography or use the original link with preview off.',
+      )
+      this.place(s)
+    }
+  }
+  async pagePreview(s, page, vp, point) {
+    // Render independently of the live viewer. Limit the backing bitmap
+    // even when a PDF declares a very large page size.
+    const scale = Math.min(3, 2200 / vp.width, 2600 / vp.height)
+    const view = page.getViewport({ scale })
+    const box = s.body.createDiv({
+      cls: 'boann-ref-image',
+      attr: { tabindex: '0', 'aria-label': 'Reference page preview' },
+    })
+    const canvas = box.createEl('canvas')
+    canvas.width = Math.ceil(view.width)
+    canvas.height = Math.ceil(view.height)
+    const zoom =
+      point?.x != null
+        ? Math.min(1.7, 760 / vp.width)
+        : box.clientWidth / vp.width
+    canvas.style.width = Math.round(vp.width * zoom) + 'px'
+    const task = (s.task = page.render({
+      canvasContext: canvas.getContext('2d'),
+      viewport: view,
+      annotationMode: 0,
+    }))
+    await task.promise
+    if (!this.current(s)) return
+    s.task = null
+    if (point) {
+      box.scrollTop = Math.max(0, point.y * zoom - 42)
+      box.scrollLeft = Math.max(0, (point.x || 0) * zoom - 50)
+    }
+  }
+}
+
 class Marks {
   constructor(p) {
     this.p = p
@@ -725,6 +1236,7 @@ class Marks {
     this.cache = new Map()
     this.keys = new Map()
     this.pending = new Map()
+    this.references = new ReferencePreview(this)
     p.addCommand({
       id: 'undo-removal',
       name: 'Undo last highlight removal or restore',
@@ -756,6 +1268,7 @@ class Marks {
       if (this.docs.has(doc)) return
       this.docs.add(doc)
       this.bindNavigation(doc)
+      this.references.bind(doc)
       p.registerDomEvent(
         doc,
         'mousedown',
@@ -791,6 +1304,8 @@ class Marks {
     this.bind(document)
     p.registerEvent(
       this.app.workspace.on('window-close', (_, win) => {
+        if (win?.document && this.references.active?.doc === win.document)
+          this.references.close()
         if (win?.document) this.docs.delete(win.document)
       }),
     )
@@ -808,6 +1323,7 @@ class Marks {
     )
     p.register(() => {
       this.dead = true
+      this.references.close()
       for (const panel of this.panels || []) panel.close()
       this.btn?.remove()
       for (const doc of this.docs)
@@ -864,6 +1380,14 @@ class Marks {
   }
   viewer(l) {
     return l.view.viewer?.child?.pdfViewer?.pdfViewer
+  }
+  opacity() {
+    return (this.p?.settings?.opacity ?? defaultOpacity) / 100
+  }
+  applyOpacity() {
+    for (const doc of this.docs || [])
+      for (const layer of doc.querySelectorAll?.('.zs-layer') || [])
+        layer.style.setProperty('--boann-opacity', String(this.opacity()))
   }
   selection(
     doc = this.contextLeaf()?.view.containerEl.ownerDocument || document,
@@ -1525,8 +2049,11 @@ class Marks {
     )) {
       el.animate?.(
         [
-          { opacity: 0.75, outline: '2px solid var(--text-normal)' },
-          { opacity: 0.36, outline: '0px solid transparent' },
+          {
+            opacity: Math.min(0.7, this.opacity() + 0.2),
+            outline: '2px solid var(--text-normal)',
+          },
+          { opacity: this.opacity(), outline: '0px solid transparent' },
         ],
         { duration: reduced ? 0 : 1450, easing: 'ease-out' },
       )
@@ -2024,6 +2551,7 @@ class Marks {
     await refresh()
   }
   async paint() {
+    this.references?.check()
     for (const l of this.leaves()) {
       if (!/[A-F0-9]{12}$/.test(l.view.file.basename)) continue
       this.bind(l.view.containerEl.ownerDocument)
@@ -2079,6 +2607,7 @@ class Marks {
         layer.dataset.tag = tag
         layer.style.cssText =
           'position:absolute;inset:0;pointer-events:none;z-index:4;overflow:hidden'
+        layer.style.setProperty('--boann-opacity', String(this.opacity()))
         for (const a of data.marks.filter((m) => m.page === n))
           for (const rect of a.rects) {
             if (
@@ -2098,7 +2627,7 @@ class Marks {
               width: (100 * Math.abs(u - x)) / vp.width + '%',
               height: (100 * Math.abs(v - y)) / vp.height + '%',
               background: color,
-              opacity: '.36',
+              opacity: 'var(--boann-opacity, 0.22)',
             })
           }
       }

@@ -3,7 +3,13 @@ const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const vm = require('node:vm')
 const source = fs.readFileSync(require.resolve('../main.js'), 'utf8')
-const defaults = { focus: 'note', category: 'key', autoImport: true }
+const defaults = {
+  focus: 'note',
+  category: 'key',
+  opacity: 22,
+  referencePreview: true,
+  autoImport: true,
+}
 const leaf = { view: { file: { basename: 'Example - 123456ABCDEF' } } }
 
 // Load the real plugin against an in-memory host. No timers or Zotero calls.
@@ -170,6 +176,8 @@ test('preferences use safe defaults, persist, and reload', async () => {
   const invalid = await load({
     focus: 'x',
     category: 'other',
+    opacity: '24',
+    referencePreview: 'false',
     autoImport: 'false',
   })
   assert.deepEqual({ ...invalid.plugin.settings }, defaults)
@@ -184,10 +192,25 @@ test('preferences use safe defaults, persist, and reload', async () => {
     Object.fromEntries(controls.map((c) => [c.key, c.defaultValue])),
     defaults,
   )
-  const choices = { focus: 'pdf', category: 'method', autoImport: false }
+  const slider = controls.find((c) => c.key === 'opacity')
+  assert.equal(slider.type, 'slider')
+  assert.deepEqual([slider.min, slider.max, slider.step], [10, 60, 2])
+  assert.equal(slider.displayFormat(22), '22%')
+  assert.equal(
+    controls.find((c) => c.key === 'referencePreview').type,
+    'toggle',
+  )
+  const choices = {
+    focus: 'pdf',
+    category: 'method',
+    opacity: 36,
+    referencePreview: false,
+    autoImport: false,
+  }
   for (const { key, type, options } of controls) {
     const value = choices[key]
     if (type === 'dropdown') assert.ok(options[value])
+    else if (type === 'slider') assert.equal(key, 'opacity')
     else assert.equal(type, 'toggle')
     await tab.setControlValue(key, value)
     assert.equal(tab.getControlValue(key), value)
@@ -195,6 +218,31 @@ test('preferences use safe defaults, persist, and reload', async () => {
   }
   assert.deepEqual({ ...plugin.settings }, choices)
   assert.deepEqual({ ...(await load(saved())).plugin.settings }, choices)
+})
+
+test('existing reading preferences survive the new reader defaults', async () => {
+  const old = { focus: 'pdf', category: 'result', autoImport: false }
+  const { plugin, saved } = await load(old)
+  assert.deepEqual({ ...plugin.settings }, { ...defaults, ...old })
+  await plugin.setPreference('referencePreview', false)
+  assert.deepEqual(saved(), { ...old, opacity: 22, referencePreview: false })
+})
+
+test('opacity accepts both limits and rejects out-of-range and non-integer values', async () => {
+  const { plugin, saved } = await load()
+  for (const opacity of [10, 60]) {
+    await plugin.setPreference('opacity', opacity)
+    assert.equal(saved().opacity, opacity)
+    assert.equal((await load(saved())).plugin.settings.opacity, opacity)
+  }
+  for (const opacity of [8, 62, 22.5, '24', null, NaN, Infinity]) {
+    const invalid = await load({ opacity, referencePreview: false })
+    assert.equal(invalid.plugin.settings.opacity, defaults.opacity)
+    assert.equal(invalid.plugin.settings.referencePreview, false)
+    await plugin.setPreference('opacity', opacity)
+    assert.equal(plugin.settings.opacity, 60)
+    assert.equal(saved().opacity, 60)
+  }
 })
 
 test('invalid choices and failed saves preserve the last saved preferences', async () => {
@@ -206,6 +254,8 @@ test('invalid choices and failed saves preserve the last saved preferences', asy
     throw Error('Read-only vault')
   }
   await plugin.setPreference('category', 'method')
+  await plugin.setPreference('opacity', 18)
+  await plugin.setPreference('referencePreview', false)
   assert.deepEqual({ ...plugin.settings }, saved())
 })
 

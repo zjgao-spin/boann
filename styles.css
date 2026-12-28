@@ -445,3 +445,112 @@
   gap: 8px;
   padding-top: 12px;
 }
+
+.boann-ref {
+  position: fixed;
+  z-index: var(--layer-popover, 30);
+  width: min(390px, calc(100vw - 24px));
+  max-height: calc(100vh - 24px);
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  color: var(--text-normal);
+  background: var(--background-primary);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 14px;
+  box-shadow: var(--shadow-l, 0 10px 32px #0002);
+  padding: 12px 18px 10px;
+  font-family: var(--font-interface);
+}
+.boann-ref-head,
+.boann-ref-footer {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  font-size: var(--font-ui-smaller);
+  color: var(--text-muted);
+}
+.boann-ref-head strong {
+  font-size: var(--font-ui-small);
+  color: var(--text-normal);
+  font-weight: 600;
+}
+.boann-ref-head strong::before {
+  content: '';
+  display: inline-block;
+  width: 3px;
+  height: 0.95em;
+  margin-right: 8px;
+  background: var(--text-accent);
+  border-radius: 3px;
+  vertical-align: -0.12em;
+}
+.boann-ref-head span {
+  font-variant-numeric: tabular-nums;
+}
+.boann-ref button {
+  padding: 4px 7px;
+  background: transparent;
+  box-shadow: none;
+  border: none;
+  border-radius: 6px;
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  cursor: pointer;
+}
+.boann-ref-head button {
+  margin-left: auto;
+  margin-right: -7px;
+  height: 26px;
+}
+.boann-ref-head svg {
+  width: 16px;
+  height: 16px;
+}
+.boann-ref-body {
+  overflow: auto;
+  overscroll-behavior: contain;
+  margin: 10px 0 14px;
+  max-height: min(320px, 48vh);
+  line-height: 1.58;
+  font-family: var(--font-text);
+  font-size: max(14px, var(--font-ui-small));
+  overflow-wrap: anywhere;
+  user-select: text;
+  -webkit-user-select: text;
+  cursor: text;
+}
+.boann-ref-footer:not(:empty) {
+  border-top: 1px solid var(--background-modifier-border);
+  justify-content: space-between;
+  padding-top: 8px;
+}
+.boann-ref-footer button:first-child {
+  margin-left: -7px;
+}
+.boann-ref-footer button:last-child:not(:only-child) {
+  margin-right: -7px;
+}
+.boann-ref .boann-ref-go {
+  color: var(--text-accent);
+}
+.boann-ref button:hover {
+  background: var(--background-modifier-hover);
+}
+.boann-ref button:focus-visible {
+  outline: 2px solid var(--interactive-accent);
+}
+.boann-ref-image {
+  background: #fff;
+  max-height: min(290px, 44vh);
+  overflow: auto;
+  overscroll-behavior: contain;
+  border-radius: 6px;
+  cursor: auto;
+}
+.boann-ref-image canvas {
+  display: block;
+  max-width: none;
+  height: auto;
+}

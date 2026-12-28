@@ -29,6 +29,14 @@ For keyboard access, press **Ctrl+P** (**Cmd+P** on macOS) and type **Boann** in
 
 The PDF copy goes into `02 Literature/Zotero/PDF`. The matching note starts in `02 Literature/Zotero`. You can move the note within the vault if you keep its filename. Choose **Continue reading** to reopen a saved paper, even when Zotero is closed.
 
+## Preview a reference
+
+Click an in-text citation such as **[12]** in a PDF opened through Boann. The reference appears in a card beside the page. Press **Esc** or click outside to dismiss it. Choose **Open page** only when you want to move to the bibliography.
+
+**Copy reference** copies the entry when Boann can isolate its text. Check the original before citing it. When the entry boundary is unclear, Boann shows a scrollable view of the original page instead. The preview comes from the current PDF. It does not fetch the cited article.
+
+Boann recognizes common internal citation links. For a plain, selectable **[12]**, it also looks for a numbered bibliography in the final 16 pages. Scans, unusual numbering and grouped citations may not resolve. You can disable **Reference preview** in the reading settings to restore the standard behavior.
+
 ## Try a highlight
 
 1. Select a sentence on one PDF page. Hover over a color to see its category. Click a color to highlight immediately, or choose **Note** to add a comment.
@@ -69,6 +77,8 @@ Open **Settings → Boann**.
 | --- | --- | --- |
 | Reading | Focus on open | Keep **Reading note** to start typing immediately, or choose **PDF** to start scrolling. |
 | Reading | Default category | New comments created with **Note** start as **Key point** unless you change this setting. Picking a color overrides the default. |
+| Reading | Highlight opacity | Defaults to 22%. Lower it for lighter PDF highlights, or choose 36% for the previous appearance. |
+| Reading | Reference preview | Turn on to show a citation card without moving the current page. |
 | Zotero | Automatic import | On by default. Turn it off to import annotations manually with **Sync annotations**. |
 | Zotero | Local connection | Click **Check connection** to test read-only access to Zotero’s local API. |
 
