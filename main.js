@@ -1,6 +1,12 @@
-const { Plugin, Notice } = require('obsidian')
+const {
+  Plugin,
+  PluginSettingTab,
+  Menu,
+  Notice,
+  SuggestModal,
+  Modal,
+} = require('obsidian')
 const folder = '02 Literature/Zotero'
-const { SuggestModal } = require('obsidian')
 const attachmentName = (a) => (a.filename || a.path || '').split(/[\\/]/).pop()
 const paperID = (key) => hash('zotero:library:' + key)
 const diskID = (path) =>
@@ -61,10 +67,115 @@ class PaperPicker extends SuggestModal {
   }
 }
 
+function preferences(data) {
+  return {
+    focus: data?.focus === 'pdf' ? 'pdf' : 'note',
+    category: slugs.includes(data?.category) ? data.category : 'key',
+    autoImport: data?.autoImport !== false,
+  }
+}
+
+class PaperSettings extends PluginSettingTab {
+  constructor(plugin) {
+    super(plugin.app, plugin)
+    this.desk = plugin
+    this.icon = 'book-open-text'
+  }
+  getControlValue(key) {
+    return this.desk.settings[key]
+  }
+  setControlValue(key, value) {
+    return this.desk.setPreference(key, value)
+  }
+  getSettingDefinitions() {
+    return [
+      {
+        type: 'group',
+        heading: 'Reading',
+        items: [
+          {
+            name: 'Focus on open',
+            desc: 'Choose the active pane when a paper opens.',
+            control: {
+              type: 'dropdown',
+              key: 'focus',
+              defaultValue: 'note',
+              options: { note: 'Reading note', pdf: 'PDF' },
+            },
+          },
+          {
+            name: 'Default category',
+            desc: 'Preselected when you add a note to a passage.',
+            aliases: ['highlight', 'color'],
+            control: {
+              type: 'dropdown',
+              key: 'category',
+              defaultValue: 'key',
+              options: Object.fromEntries(
+                slugs.map((slug, i) => [slug, names[i]]),
+              ),
+            },
+          },
+        ],
+      },
+      {
+        type: 'group',
+        heading: 'Zotero',
+        items: [
+          {
+            name: 'Automatic import',
+            desc: 'Import annotations on open and every minute while reading.',
+            aliases: ['sync', 'highlights'],
+            control: { type: 'toggle', key: 'autoImport', defaultValue: true },
+          },
+          {
+            name: 'Local connection',
+            desc: 'Read-only access to Zotero Desktop. No API key needed.',
+            render: (setting) => {
+              setting.descEl.setAttribute('aria-live', 'polite')
+              setting.addButton((button) => {
+                button.setButtonText('Check connection').onClick(async () => {
+                  button.setDisabled(true).setButtonText('Checking…')
+                  try {
+                    const items = await getLocal(
+                      '?itemType=attachment&limit=1&start=0',
+                    )
+                    if (!Array.isArray(items)) throw Error('Invalid response')
+                    setting.setDesc(
+                      'Connected to Zotero Desktop. Access is read-only.',
+                    )
+                  } catch {
+                    setting.setDesc(
+                      'Open Zotero Desktop and enable the local API in Settings → Advanced. Then try again.',
+                    )
+                  } finally {
+                    button.setButtonText('Check connection').setDisabled(false)
+                  }
+                })
+              })
+            },
+          },
+        ],
+      },
+    ]
+  }
+}
+
 module.exports = class ReadingDesk extends Plugin {
-  onload() {
+  async onload() {
+    try {
+      this.settings = preferences(await this.loadData())
+    } catch {
+      this.settings = preferences({ autoImport: false })
+      new Notice(
+        'FolioLark Papers could not load preferences. Automatic import is paused.',
+      )
+    }
+    this.savedSettings = this.settings
+    this.saving = Promise.resolve()
     this.queue = Promise.resolve()
     this.marks = new Marks(this)
+    this.addSettingTab(new PaperSettings(this))
     this.addCommand({
       id: 'quick-start',
       name: 'Quick start',
@@ -80,7 +191,11 @@ module.exports = class ReadingDesk extends Plugin {
       name: 'Open paper from Zotero',
       callback: () => this.pick(),
     })
-    this.addRibbonIcon('library', 'Open paper from Zotero', () => this.pick())
+    this.ribbon = this.addRibbonIcon(
+      'book-open-text',
+      'FolioLark Papers',
+      (event) => this.openMenu(event),
+    )
     const cite = () => {
       const w = this.app.workspace
       const pdf = this.marks.contextLeaf()
@@ -124,6 +239,60 @@ module.exports = class ReadingDesk extends Plugin {
             .catch((e) => new Notice('Zotero • ' + e.message, 10000))
       },
     )
+  }
+  setPreference(key, value) {
+    const next = preferences({ ...this.settings, [key]: value })
+    if (!Object.prototype.hasOwnProperty.call(next, key) || next[key] !== value)
+      return Promise.resolve()
+    this.settings = next
+    this.saving = this.saving.then(async () => {
+      try {
+        await this.saveData(next)
+        this.savedSettings = next
+      } catch {
+        if (this.settings === next) {
+          this.settings = this.savedSettings
+          new Notice(
+            'Could not save preferences. Check vault permissions and try again.',
+          )
+        }
+      }
+    })
+    return this.saving
+  }
+  openMenu(event) {
+    const menu = new Menu()
+    const action = (name, icon, run, disabled = false) =>
+      menu.addItem((item) =>
+        item.setTitle(name).setIcon(icon).setDisabled(disabled).onClick(run),
+      )
+    const hasPaper = !!this.marks.contextPDF()
+    action('Open paper from Zotero', 'library', () => this.pick())
+    action('Continue reading', 'book-open', () => this.resume())
+    menu.addSeparator()
+    action(
+      'Browse highlights',
+      'highlighter',
+      () => this.marks.browse(),
+      !hasPaper,
+    )
+    action('Sync annotations', 'refresh-cw', () => this.marks.sync(), !hasPaper)
+    menu.addSeparator()
+    action('Quick start', 'circle-help', () => this.guide())
+    action('Settings', 'settings', () => {
+      const panel = this.app.setting
+      if (!panel?.openTabById || !panel.open)
+        return new Notice('Open Settings → FolioLark Papers.')
+      panel.open()
+      panel.openTabById(this.manifest.id)
+    })
+    const anchor = this.ribbon?.getBoundingClientRect?.()
+    if (anchor?.width)
+      menu.showAtPosition(
+        { x: anchor.right + 6, y: anchor.top },
+        this.ribbon.ownerDocument,
+      )
+    else menu.showAtMouseEvent(event)
   }
   saved() {
     return this.app.vault
@@ -337,15 +506,16 @@ module.exports = class ReadingDesk extends Plugin {
           : w.createLeafBySplit(left, 'vertical', false)
     await right.openFile(note, { active: true })
 
-    w.setActiveLeaf(right, { focus: true })
     if (fresh) right.view.editor?.setCursor({ line: 6, ch: 0 })
+    w.setActiveLeaf(this.settings?.focus === 'pdf' ? left : right, {
+      focus: true,
+    })
     this.lastOpened = Date.now()
     this.marks.pull(left)
     return { pdf: pdf.name, split: left.parent !== right.parent }
   }
 }
 
-const { Modal } = require('obsidian')
 const hash = (s) =>
   require('crypto')
     .createHash('sha256')
@@ -547,24 +717,22 @@ class Marks {
     this.cache = new Map()
     this.keys = new Map()
     this.pending = new Map()
-    const run = () => {
-      const pdf = this.contextPDF()
-      if (pdf) this.pull({ view: { file: pdf } }, true)
-      else new Notice('Select a paper or its reading note first.')
-    }
     p.addCommand({
       id: 'undo-removal',
       name: 'Undo last highlight removal or restore',
       callback: () => this.undo(),
     })
-    p.addCommand({ id: 'sync', name: 'Sync annotations', callback: run })
+    p.addCommand({
+      id: 'sync',
+      name: 'Sync annotations',
+      callback: () => this.sync(),
+    })
 
     p.addCommand({
       id: 'highlight',
       name: 'Add note',
       callback: () => this.choose(),
     })
-    p.addRibbonIcon('highlighter', 'Browse highlights', () => this.browse())
     p.addCommand({
       id: 'browse',
       name: 'Browse highlights',
@@ -722,7 +890,7 @@ class Marks {
         page: n,
         rects,
         text: s.toString(),
-        color: palette[0],
+        color: palette[slugs.indexOf(this.p.settings?.category)] || palette[0],
         id: 'local-' + require('crypto').randomUUID(),
       }
   }
@@ -883,7 +1051,15 @@ class Marks {
       })
       .sort((a, b) => String(a.order).localeCompare(String(b.order)))
   }
+  sync() {
+    const pdf = this.contextPDF()
+    if (pdf) return this.pull({ view: { file: pdf } }, true)
+    new Notice('Select a paper or its reading note first.')
+  }
   async pull(l, manual = false) {
+    const cancelled = () =>
+      this.dead || (!manual && this.p?.settings?.autoImport === false)
+    if (cancelled()) return
     const pdf = l.view.file,
       id = pdf.basename.slice(-12)
     if (this.pending.has(id)) {
@@ -893,8 +1069,9 @@ class Marks {
     this.pending.set(id, true)
     try {
       const rows = await this.fetch(id)
-      if (this.dead) return
-      const n = rows.length ? await this.append(pdf, rows) : 0
+      if (cancelled()) return
+      const n = rows.length ? await this.append(pdf, rows, false, cancelled) : 0
+      if (cancelled()) return
       if (manual || n)
         new Notice('Zotero · ' + n + ' new · ' + rows.length + ' total')
       this.status = { id, count: rows.length, n }
@@ -1012,10 +1189,12 @@ class Marks {
       s.slice(at)
     )
   }
-  append(pdf, rows, edit = false) {
-    return this.enqueue(() => this.commit(pdf, rows, edit))
+  append(pdf, rows, edit = false, cancelled) {
+    return this.enqueue(() =>
+      cancelled?.() ? 0 : this.commit(pdf, rows, edit, cancelled),
+    )
   }
-  async commit(pdf, rows, edit) {
+  async commit(pdf, rows, edit, cancelled) {
     const note = this.note(pdf)
     if (!note) throw Error('Reopen this PDF from Zotero to create a note.')
     const prev = await this.records(pdf),
@@ -1023,6 +1202,7 @@ class Marks {
     const ed = this.editor(note),
       v = this.app.vault
     const before = ed ? ed.getValue() : await v.read(note)
+    if (cancelled?.()) return 0
     let s = before.replace(/\r\n/g, '\n'),
       count = 0
     for (const row of rows) {
@@ -1722,7 +1902,8 @@ const getLocal = (route, raw = false) =>
       !/^(?:\?itemType=attachment|\/[A-Z0-9]{8}\/children\?itemType=annotation)&limit=100&start=\d+$/.test(
         route,
       ) &&
-      !/^\/[A-Z0-9]{8}\/file\/view\/url$/.test(route)
+      !/^\/[A-Z0-9]{8}\/file\/view\/url$/.test(route) &&
+      route !== '?itemType=attachment&limit=1&start=0'
     )
       return reject(Error('Unsupported Zotero route.'))
     const curl =

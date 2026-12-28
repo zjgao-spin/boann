@@ -13,6 +13,7 @@ const sandbox = {
     id === 'obsidian'
       ? {
           Plugin: class {},
+          PluginSettingTab: class {},
           Modal: class {},
           SuggestModal: class {},
           Notice: class {

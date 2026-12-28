@@ -12,9 +12,13 @@ Read a Zotero PDF beside an editable Markdown note. Each highlight links back to
 
 **Updating manually?** Back up your vault first. Replace only `main.js`, `manifest.json` and `styles.css`. Keep the `annotations` folder, then restart Obsidian.
 
-## Open a paper
+## Find the controls
 
-In Obsidian, press **Ctrl+P** (**Cmd+P** on macOS) to open the command palette. Type **FolioLark** to find the commands below. Choose **Quick start** for in-app guidance.
+Click the **FolioLark Papers** open book icon in Obsidian’s left ribbon. The menu groups **Open paper from Zotero**, **Continue reading**, **Browse highlights**, **Sync annotations**, **Quick start** and **Settings** in one place.
+
+For keyboard access, press **Ctrl+P** (**Cmd+P** on macOS) and type **FolioLark** in the command palette.
+
+## Open a paper
 
 - **From Obsidian** — Choose **Open paper from Zotero**. Search for a filename, attachment title or item key. Select a PDF and press **Enter**.
 - **From Zotero on Windows** — Set up the [optional launcher](./windows/README.md), then double-click a PDF attachment in Zotero.
@@ -43,6 +47,17 @@ The PDF copy goes into `02 Literature/Zotero/PDF`. The matching note starts in `
 ![Removing and restoring a highlight.](./images/undo.png)
 
 If you edited a card directly in Markdown, continue editing it there. FolioLark protects those edits from replacement or deletion through the plugin.
+
+## Adjust your settings
+
+Open **Settings → FolioLark Papers**.
+
+| Group | Setting | How to use it |
+| --- | --- | --- |
+| Reading | Focus on open | Keep **Reading note** to start typing immediately, or choose **PDF** to start scrolling. |
+| Reading | Default category | New comments created with **Note** start as **Key point** unless you change this setting. Picking a color overrides the default. |
+| Zotero | Automatic import | On by default. Turn it off to import annotations manually with **Sync annotations**. |
+| Zotero | Local connection | Click **Check connection** to test read-only access to Zotero’s local API. |
 
 ## Troubleshooting
 

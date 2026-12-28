@@ -6,20 +6,20 @@ Read a Zotero PDF beside its Markdown note. Select text for a highlight, add you
 
 [Install in Obsidian](https://community.obsidian.md/plugins/foliolark-papers) · [User guide](./USER_GUIDE.md) · [Desktop ZIP](https://github.com/zjgao-spin/foliolark-papers/releases/latest) · [Report a problem](https://github.com/zjgao-spin/foliolark-papers/issues)
 
-In Obsidian Desktop, go to **Settings → Community plugins → Browse**, search for **FolioLark Papers**, then choose **Install** and **Enable**. Open the command palette with **Ctrl+P** or **Cmd+P** and choose **FolioLark Papers: Quick start**.
+In Obsidian Desktop, go to **Settings → Community plugins → Browse**, search for **FolioLark Papers**, then choose **Install** and **Enable**. Click the **open book** icon in the left ribbon and choose **Quick start**.
 
 ![Double-click a Zotero attachment on Windows to open a PDF and reading note side by side in Obsidian.](./images/open.png)
 
 **From Zotero on Windows** · Set up the [optional PDF launcher](./windows/README.md) once, then double-click an attachment in Zotero.
 
-**From Obsidian** · Choose **FolioLark Papers: Open paper from Zotero** in the command palette. This route needs no launcher. Pick one opening method per paper to avoid duplicate copies.
+**From Obsidian** · Use the FolioLark Papers menu in the left ribbon or the command palette (**Ctrl+P** or **Cmd+P**). This route needs no launcher. Pick one opening method per paper to avoid duplicate copies.
 
 *Illustrations use a fictional study. No personal library, account or screenshot is shown.*
 
 ## Start with one paper
 
 1. Open Zotero Desktop and enable its local API in Settings → Advanced.
-2. In Obsidian, open the command palette and choose **FolioLark Papers → Open paper from Zotero**. Search by attachment title, filename or item key.
+2. In Obsidian, click the open book and choose **Open paper from Zotero**. Search by attachment title, filename or item key.
 3. Select a PDF. Its local copy opens beside a note with sections for a summary, research notes and highlights.
 4. Select text on one page. Hover over the colors to preview categories, or choose **Note** and press Ctrl+Enter (Cmd+Enter on macOS) to save.
 5. Choose **Browse highlights** to search excerpts or filter by category. Pick a result to return to the passage.
@@ -46,11 +46,15 @@ Click marked text in the PDF or use **Browse highlights**. The list also works f
 
 **Undo last highlight removal or restore** remembers up to 20 actions in the current plugin session. Removed colors persist across restarts. Deleted excerpts do not appear under Removed. To protect hand edits, the plugin disables editing and deletion of cards whose text you have changed directly in Markdown. You can still hide their highlights.
 
+## Reading preferences
+
+Choose **Settings** from the open book menu or go to **Settings → FolioLark Papers**. Under **Reading**, choose whether the reading note or PDF gets focus first. Set a default category for new notes, or pick a color as you highlight. Under **Zotero**, use **Check connection** to test the local API.
+
 ## How import works
 
 - The in-app picker copies selected PDFs of up to 512 MB to **02 Literature/Zotero/PDF**. Existing copies are left alone. Changes to the original PDF do not refresh the copy.
 - Notes begin in **02 Literature/Zotero**. You can move them within the vault. Keep their filenames unchanged.
-- Zotero annotations are checked when a PDF opens and once per minute while visible. Use **Sync annotations** for a manual check.
+- **Automatic import** is on by default. FolioLark checks for Zotero annotations when a PDF opens and once per minute while visible. Turn it off to import only when you choose **Sync annotations**.
 - Changed Zotero annotations are appended as revisions. Deletions do not propagate. Local highlights and comments stay in the vault. The original PDF and Zotero records are never edited.
 - The eight categories are Key point, Method, Result, Question, Theory, Application, Reference and Limitation. Each note includes a page link. PDF coordinates are stored separately.
 

@@ -17,6 +17,7 @@ function fixture(reply = () => '[]') {
       if (id === 'obsidian')
         return {
           Plugin: class {},
+          PluginSettingTab: class {},
           Notice: class {},
           Modal: class {},
           SuggestModal: class {},
