@@ -22,10 +22,19 @@ jobs:
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           ref: main
-      - name: Check the counter and generate a UTC snapshot
+      - name: Test the chart and counters
+        run: python3 -B -m unittest discover -s tools
+      - name: Read release counters with the temporary Actions token
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
         run: |
-          python3 -B -m unittest discover -s tools
-          python3 -B tools/downloads.py
+          set -euo pipefail
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            | jq '[.[][] | select(.draft == false) | {assets: [.assets[] | {name, id, state, download_count}]}]' \
+            > "$RUNNER_TEMP/release-counts.json"
+      - name: Generate a UTC snapshot
+        run: python3 -B tools/downloads.py --input "$RUNNER_TEMP/release-counts.json"
       - name: Update the two public statistics files
         run: |
           git add -- stats/downloads.csv images/downloads.svg

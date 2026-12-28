@@ -4,10 +4,11 @@ Read a Zotero PDF beside an editable Markdown note. Each highlight links back to
 
 ## Install and connect
 
-1. Use Obsidian Desktop 1.13 or later. Download the **desktop ZIP** from [Releases](https://github.com/zjgao-spin/foliolark-papers/releases/latest).
-2. Extract the `foliolark-papers` folder into `.obsidian/plugins/` inside your vault. Check that `manifest.json` sits directly inside `foliolark-papers`.
-3. Restart Obsidian. In **Settings → Community plugins**, enable **FolioLark Papers**.
-4. Open Zotero Desktop. In **Settings → Advanced**, enable the local API. Make sure the PDF opens locally in your personal library.
+1. In Obsidian Desktop 1.13 or later, open **Settings → Community plugins → Browse**.
+2. Search for **FolioLark Papers** or open its [community listing](https://community.obsidian.md/plugins/foliolark-papers). Choose **Install**, then **Enable**.
+3. Open Zotero Desktop. In **Settings → Advanced**, enable the local API. Make sure the PDF opens locally in your personal library.
+
+**Manual installation** — Download the **desktop ZIP** from [Releases](https://github.com/zjgao-spin/foliolark-papers/releases/latest). Extract the `foliolark-papers` folder into `.obsidian/plugins/` inside your vault. Restart Obsidian and enable **FolioLark Papers** under **Settings → Community plugins**.
 
 **Updating manually?** Back up your vault first. Replace only `main.js`, `manifest.json` and `styles.css`. Keep the `annotations` folder, then restart Obsidian.
 

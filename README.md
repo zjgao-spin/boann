@@ -4,9 +4,9 @@ Read a Zotero PDF beside its Markdown note. Select text for a highlight, add you
 
 **Desktop · Zotero personal library · Read-only import**
 
-[User guide](./USER_GUIDE.md) · [Download](https://github.com/zjgao-spin/foliolark-papers/releases/latest) · [Report a problem](https://github.com/zjgao-spin/foliolark-papers/issues)
+[Install in Obsidian](https://community.obsidian.md/plugins/foliolark-papers) · [User guide](./USER_GUIDE.md) · [Desktop ZIP](https://github.com/zjgao-spin/foliolark-papers/releases/latest) · [Report a problem](https://github.com/zjgao-spin/foliolark-papers/issues)
 
-New here? Open the command palette with **Ctrl+P** or **Cmd+P** and choose **FolioLark Papers: Quick start**.
+In Obsidian Desktop, go to **Settings → Community plugins → Browse**, search for **FolioLark Papers**, then choose **Install** and **Enable**. Open the command palette with **Ctrl+P** or **Cmd+P** and choose **FolioLark Papers: Quick start**.
 
 ![Double-click a Zotero attachment on Windows to open a PDF and reading note side by side in Obsidian.](./images/open.png)
 
