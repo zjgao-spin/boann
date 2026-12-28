@@ -10,7 +10,9 @@ Read a Zotero PDF beside its Markdown note. Select text for a highlight, add you
 2. In Obsidian, open the command palette and choose **FolioLark Papers → Open paper from Zotero**. Search by attachment title, filename or item key.
 3. Select a PDF. Its local copy opens beside a note with sections for a summary, research notes and highlights.
 4. Select text on one page. Hover over the colors to preview categories, or choose **Note** and press Ctrl+Enter (Cmd+Enter on macOS) to save.
-5. Choose **Browse highlights** to search excerpts or filter by category. Pick a result to open that page.
+5. Choose **Browse highlights** to search excerpts or filter by category. Pick a result to return to the passage.
+
+**Jump back to the source.** In Live Preview or Reading view, click the rendered highlight card or its page number. The matching PDF opens alongside the note or comes forward in its existing window. A short pulse marks the passage, even on the current page. If coordinates are missing, the link returns to the page. Modifier-clicks keep their normal behavior.
 
 Choose **Continue reading** for papers already in this vault, even when Zotero is closed. Click a local highlight to revise its color or note. If you edited a generated passage in Markdown, continue editing there so the plugin can preserve your changes.
 

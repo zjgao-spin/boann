@@ -412,6 +412,7 @@ class Marks {
     this.bind = (doc) => {
       if (this.docs.has(doc)) return
       this.docs.add(doc)
+      this.bindNavigation(doc)
       p.registerDomEvent(
         doc,
         'mousedown',
@@ -445,6 +446,18 @@ class Marks {
       })
     }
     this.bind(document)
+    const bindNotes = () => {
+      if (!this.dead)
+        for (const l of this.app.workspace.getLeavesOfType('markdown'))
+          this.bind(l.view.containerEl.ownerDocument)
+    }
+    this.app.workspace.onLayoutReady(bindNotes)
+    p.registerEvent(this.app.workspace.on('layout-change', bindNotes))
+    p.registerEvent(
+      this.app.workspace.on('window-open', (_, win) => {
+        if (win?.document) this.bind(win.document)
+      }),
+    )
     p.register(() => {
       this.dead = true
       this.btn?.remove()
@@ -906,6 +919,195 @@ class Marks {
     )
     if (a?.text) this.choose({ ...a, pdf, editing: true }, doc)
   }
+  // A highlight card carries its annotation token, and its link identifies the PDF.
+  bindNavigation(doc) {
+    const capture = (e) => {
+      if (
+        e.button !== 0 ||
+        e.altKey ||
+        e.shiftKey ||
+        e.ctrlKey ||
+        e.metaKey ||
+        e.defaultPrevented
+      )
+        return
+      const target = e.target
+      if (
+        !target.closest ||
+        target.closest(
+          'button, input, textarea, .callout-fold, .edit-block-button, .cm-embed-block-edit',
+        )
+      )
+        return
+      const card = target.closest('.callout[data-callout^="zs-"]')
+      const anchor = target.closest('a.internal-link')
+      if (!card && !anchor) return
+      const pageLink =
+        card?.querySelector('.callout-title a.internal-link') || anchor
+      if (!pageLink || (anchor && anchor !== pageLink)) return
+      const dest =
+        pageLink.getAttribute('data-href') ||
+        pageLink.getAttribute('href') ||
+        ''
+      const match = /^(.+\.pdf)#page=([1-9]\d*)$/i.exec(dest)
+      if (!match) return
+      const origin = this.app.workspace
+        .getLeavesOfType('markdown')
+        .find((l) => l.view.containerEl.contains(target))
+      if (!origin) return
+      const pdf = this.app.metadataCache.getFirstLinkpathDest(
+        match[1],
+        origin.view.file?.path || '',
+      )
+      if (
+        pdf?.parent?.path !== folder + '/PDF' ||
+        !/[A-F0-9]{12}$/.test(pdf.basename)
+      )
+        return
+      if (!card && origin.view.file?.basename !== pdf.basename) return
+      if (e.type === 'mousedown') {
+        // Keep a rendered link from turning into editable source before click.
+        if (anchor) {
+          e.preventDefault()
+          e.stopImmediatePropagation()
+        }
+        return
+      }
+      if (!anchor && (e.detail > 1 || !doc.getSelection()?.isCollapsed)) return
+      e.preventDefault()
+      e.stopImmediatePropagation()
+      this.navigate(
+        pdf,
+        Number(match[2]),
+        card?.dataset.calloutMetadata,
+        origin,
+      )
+    }
+    this.p.registerDomEvent(doc, 'mousedown', capture, true)
+    this.p.registerDomEvent(doc, 'click', capture, true)
+  }
+  navigate(pdf, page, token, origin) {
+    const request = (this.navigation = {})
+    return this.jump(pdf, page, token, origin, request).catch((e) => {
+      if (this.navigation === request && !this.dead)
+        new Notice(e.message || 'Could not open the PDF.')
+    })
+  }
+  async jump(pdf, page, token, origin, request) {
+    const w = this.app.workspace
+    const same = w
+      .getLeavesOfType('pdf')
+      .filter(
+        (l) =>
+          l.view.file?.path === pdf.path &&
+          (!origin || l.parent !== origin.parent),
+      )
+    let leaf = same.find((l) => l.view.containerEl.offsetWidth) || same[0]
+    if (!leaf) {
+      leaf = origin
+        ? w.createLeafBySplit(origin, 'vertical', true)
+        : w.getLeaf('tab')
+      await leaf.setViewState({
+        type: 'pdf',
+        state: { file: pdf.path },
+        active: true,
+      })
+    }
+    await w.revealLeaf(leaf)
+    const current = () =>
+      !this.dead &&
+      this.navigation === request &&
+      leaf.view.file?.path === pdf.path
+    if (!current()) return
+    const win = leaf.view.containerEl.ownerDocument.defaultView
+    if (win && win !== origin?.view.containerEl.ownerDocument.defaultView)
+      win.focus()
+    const pause = (ms) => new Promise((done) => setTimeout(done, ms))
+    let v
+    for (let i = 0; i < 150 && current(); i++) {
+      v = this.viewer(leaf)
+      if (
+        v?.pagesCount > 0 &&
+        v.container?.clientHeight &&
+        v.getPageView?.(0)?.viewport
+      )
+        break
+      await pause(60)
+    }
+    if (!current()) return
+    if (!v?.pagesCount || !v.container?.clientHeight)
+      throw Error('The PDF is still loading. Try again in a moment.')
+    if (!Number.isSafeInteger(page) || page < 1 || page > v.pagesCount)
+      throw Error('Page not found in this PDF.')
+    // Always scroll, even when PDF.js already reports this page as current.
+    v.scrollPageIntoView({ pageNumber: page })
+    let mark
+    if (token && /^[a-f0-9]{12}$/i.test(token)) {
+      try {
+        mark = (await this.records(pdf)).find(
+          (a) => a.page === page && this.token(a) === token,
+        )
+      } catch {}
+    }
+    if (!current()) return
+    for (let i = 0; i < 90; i++) {
+      if (!current()) return
+      const view = v.getPageView(page - 1)
+      if (
+        view?.div?.clientHeight &&
+        (view.div.hasAttribute('data-loaded') || i >= 40)
+      )
+        break
+      await pause(45)
+    }
+    if (!current()) return
+    const view = v.getPageView(page - 1)
+    const rect = mark?.rects?.find(
+      (r) => Array.isArray(r) && r.length === 4 && r.every(Number.isFinite),
+    )
+    if (!rect || !view?.viewport || !view.div?.clientHeight) {
+      v.scrollPageIntoView({ pageNumber: page })
+      return
+    }
+    const [x, y, u, z] = view.viewport.convertToViewportRectangle(rect)
+    const box = view.div.getBoundingClientRect(),
+      pane = v.container.getBoundingClientRect()
+    const left =
+      box.left +
+      view.div.clientLeft +
+      (Math.min(x, u) * view.div.clientWidth) / view.viewport.width
+    const right =
+      box.left +
+      view.div.clientLeft +
+      (Math.max(x, u) * view.div.clientWidth) / view.viewport.width
+    const yMid =
+      box.top +
+      view.div.clientTop +
+      ((y + z) * 0.5 * view.div.clientHeight) / view.viewport.height
+    v.container.scrollTop += yMid - pane.top - v.container.clientHeight * 0.4
+    if (left < pane.left || right > pane.right) {
+      v.container.scrollLeft +=
+        Math.min((left + right) / 2 - v.container.clientWidth / 2, left - 20) -
+        pane.left
+    }
+    await this.paint()
+    if (!current()) return
+    const reduced = win?.matchMedia?.(
+      '(prefers-reduced-motion: reduce)',
+    ).matches
+    for (const el of view.div.querySelectorAll(
+      '.zs-layer [data-zs-id="' + token + '"]',
+    )) {
+      el.animate?.(
+        [
+          { opacity: 0.75, outline: '2px solid var(--text-normal)' },
+          { opacity: 0.36, outline: '0px solid transparent' },
+        ],
+        { duration: reduced ? 0 : 1450, easing: 'ease-out' },
+      )
+    }
+  }
+
   async browse() {
     const l = this.leaves()[0]
     if (!l) return new Notice('Open a Zotero PDF first.')
@@ -952,9 +1154,7 @@ class Marks {
         b.createDiv({ text: live || 'View page' })
         b.onclick = async () => {
           modal.close()
-          await this.app.workspace.revealLeaf(l)
-          const viewer = this.viewer(l)
-          if (viewer) viewer.currentPageNumber = m.page
+          await this.navigate(pdf, m.page, this.token(m))
         }
       }
       if (!list.children.length)
@@ -1022,7 +1222,9 @@ class Marks {
               continue
             const [x, y, u, v] = vp.convertToViewportRectangle(rect)
             const color = /^#[0-9a-f]{6}$/i.test(a.color) ? a.color : palette[0]
-            Object.assign(layer.createDiv().style, {
+            const stripe = layer.createDiv()
+            stripe.dataset.zsId = this.token(a)
+            Object.assign(stripe.style, {
               position: 'absolute',
               left: (100 * Math.min(x, u)) / vp.width + '%',
               top: (100 * Math.min(y, v)) / vp.height + '%',

@@ -277,3 +277,12 @@
   --callout-color: 136, 143, 157;
   --callout-icon: lucide-quote;
 }
+
+.callout[data-callout^='zs-'] .callout-title,
+.callout[data-callout^='zs-'] .callout-content p {
+  cursor: pointer;
+}
+.callout[data-callout^='zs-']:hover .callout-title a.internal-link {
+  color: var(--text-accent);
+  text-decoration: underline;
+}

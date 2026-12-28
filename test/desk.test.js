@@ -139,3 +139,122 @@ if (process.env.READING_TEST_LOCAL === '1')
     assert.equal(await m.append(pdf, rows), rows.length)
     assert.equal(await m.append(pdf, rows), 0)
   })
+
+function jumpFixture({ closed = false, rects = [[5, 20, 40, 40]] } = {}) {
+  const { m } = mock()
+  const record = { ...a, rects }
+  const scrolls = []
+  const view = {
+    viewport: { width: 100, height: 200, convertToViewportRectangle: (r) => r },
+    div: {
+      clientWidth: 200,
+      clientHeight: 400,
+      clientTop: 0,
+      clientLeft: 0,
+      hasAttribute: () => true,
+      getBoundingClientRect: () => ({ top: 100, left: 0 }),
+      querySelectorAll: () => [],
+    },
+  }
+  const container = {
+    clientHeight: 200,
+    clientWidth: 200,
+    scrollTop: 0,
+    scrollLeft: 0,
+    getBoundingClientRect: () => ({ top: 100, left: 0, right: 200 }),
+  }
+  const viewer = {
+    pagesCount: 7,
+    container,
+    getPageView: () => view,
+    scrollPageIntoView: ({ pageNumber }) => scrolls.push(pageNumber),
+  }
+  const origin = {
+    parent: {},
+    view: { containerEl: { ownerDocument: { defaultView: {} } } },
+  }
+  const leaf = {
+    parent: {},
+    view: {
+      file: pdf,
+      containerEl: {
+        offsetWidth: 500,
+        ownerDocument: { defaultView: { focus() {} } },
+      },
+    },
+    async setViewState(s) {
+      assert.equal(s.state.file, pdf.path)
+    },
+  }
+  const unrelated = { view: { file: { path: 'another.pdf' } } }
+  let splits = 0
+  m.app.workspace = {
+    getLeavesOfType: () => (closed ? [unrelated] : [unrelated, leaf]),
+    createLeafBySplit: (source) => {
+      assert.equal(source, origin)
+      splits++
+      return leaf
+    },
+    revealLeaf: async (target) => assert.equal(target, leaf),
+  }
+  m.viewer = (l) => (l === leaf ? viewer : null)
+  m.records = async () => [record]
+  m.navigation = {}
+  const go = (page = 5, token = m.token(record)) =>
+    m.jump(pdf, page, token, origin, m.navigation)
+  return { go, scrolls, container, splits: () => splits }
+}
+test('Jump uses the matching window and scales the highlight even on the same page', async () => {
+  const { go, scrolls, container, splits } = jumpFixture()
+  await go()
+  assert.equal(splits(), 0)
+  assert.equal(scrolls[0], 5)
+  assert.equal(container.scrollTop, -20)
+})
+test('Open a missing PDF alongside the note and fall back to the page if the mark is gone', async () => {
+  const { go, scrolls, splits, container } = jumpFixture({ closed: true })
+  await go(3, '000000000000')
+  assert.equal(splits(), 1)
+  assert.equal(scrolls.at(-1), 3)
+  assert.equal(container.scrollTop, 0)
+})
+test('Ignore unrelated card clicks, modifier keys, text selections and other links', () => {
+  const { m } = mock(),
+    handlers = {}
+  m.p = { registerDomEvent: (_, event, fn) => (handlers[event] = fn) }
+  m.bindNavigation({ getSelection: () => ({ isCollapsed: false }) })
+  const card = {
+    dataset: { calloutMetadata: 'a123456789ab' },
+    querySelector: () => ({ getAttribute: () => 'Sample.pdf#page=5' }),
+  }
+  const origin = {
+    view: { containerEl: { contains: () => true }, file: { path: 'test.md' } },
+  }
+  m.app.workspace.getLeavesOfType = () => [origin]
+  m.app.metadataCache = {
+    getFirstLinkpathDest: () => ({
+      ...pdf,
+      parent: { path: '02 Literature/Zotero/PDF' },
+    }),
+  }
+  m.navigate = () => assert.fail('Unexpected PDF navigation')
+  const e = {
+    button: 0,
+    target: { closest: (q) => (q.startsWith('.callout[') ? card : null) },
+  }
+  handlers.click(e)
+  handlers.click({ ...e, ctrlKey: true })
+  handlers.click({ ...e, target: { closest: () => null } })
+  handlers.click({
+    ...e,
+    target: {
+      closest: (q) =>
+        q.startsWith('.callout[') ? card : q === 'a.internal-link' ? {} : null,
+    },
+  })
+})
+test('Out of range page numbers produce an error without scrolling', async () => {
+  const { go, scrolls } = jumpFixture()
+  await assert.rejects(go(8), /Page not found/)
+  assert.equal(scrolls.length, 0)
+})
