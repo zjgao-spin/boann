@@ -1,22 +1,24 @@
-# FolioLark Papers user guide
+# Boann user guide
 
 Read a Zotero PDF beside an editable Markdown note. Each highlight links back to its page, so you can check the original passage as you write.
+
+**Upgrading from FolioLark Papers?** Update the existing plugin. Keep its folder name and any launcher settings. Your highlights and reading notes stay in place.
 
 ## Install and connect
 
 1. In Obsidian Desktop 1.13 or later, open **Settings → Community plugins → Browse**.
-2. Search for **FolioLark Papers** or open its [community listing](https://community.obsidian.md/plugins/foliolark-papers). Choose **Install**, then **Enable**.
+2. Search for **Boann** or open its [community listing](https://community.obsidian.md/plugins/foliolark-papers). Choose **Install**, then **Enable**.
 3. Open Zotero Desktop. In **Settings → Advanced**, enable the local API. Make sure the PDF opens locally in your personal library.
 
-**Manual installation** — Download the **desktop ZIP** from [Releases](https://github.com/zjgao-spin/foliolark-papers/releases/latest). Extract the `foliolark-papers` folder into `.obsidian/plugins/` inside your vault. Restart Obsidian and enable **FolioLark Papers** under **Settings → Community plugins**.
+**Manual installation** — Download the **desktop ZIP** from [Releases](https://github.com/zjgao-spin/foliolark-papers/releases/latest). Extract the `foliolark-papers` folder into `.obsidian/plugins/` inside your vault. Restart Obsidian and enable **Boann** under **Settings → Community plugins**.
 
-**Updating manually?** Back up your vault first. Replace only `main.js`, `manifest.json` and `styles.css`. Keep the `annotations` folder, then restart Obsidian.
+**Updating manually?** Back up your vault first. Replace only `main.js`, `manifest.json` and `styles.css`. Keep `data.json` and the `annotations` folder, then restart Obsidian.
 
 ## Find the controls
 
-Click the **FolioLark Papers** open book icon in Obsidian’s left ribbon. The menu groups **Open paper from Zotero**, **Continue reading**, **Browse highlights**, **Sync annotations**, **Quick start** and **Settings** in one place.
+Click the **Boann** open book icon in Obsidian’s left ribbon. The menu groups **Open paper from Zotero**, **Continue reading**, **Search all highlights**, **Browse highlights**, **Sync annotations**, **Quick start** and **Settings** in one place.
 
-For keyboard access, press **Ctrl+P** (**Cmd+P** on macOS) and type **FolioLark** in the command palette.
+For keyboard access, press **Ctrl+P** (**Cmd+P** on macOS) and type **Boann** in the command palette.
 
 ## Open a paper
 
@@ -35,6 +37,17 @@ The PDF copy goes into `02 Literature/Zotero/PDF`. The matching note starts in `
 
 ![A highlighted method and a question in the reading note.](./images/passage.png)
 
+## Search across papers
+
+1. Open your draft and choose **Search all highlights** from the open book menu or command palette. You can leave Zotero closed.
+2. Enter one or more words, such as `birdsong sunrise`. Each word can match a different part of the same result, including the paper filename, category, excerpt and comment. Choose **Method** to narrow the results to your own methods highlights, or **Zotero** for imported annotations.
+3. Click a result or press **Enter** for the first match to open the source passage. To stay in the draft, choose **Copy with source** instead. Press **Esc** and paste on a blank line.
+4. The pasted quote includes the paper name, page, excerpt and any comment. Click the rendered quote to revisit the passage. Its page link still works if Boann is disabled. The quote is a snapshot, so later edits to the original highlight do not change it.
+
+**Copy with source** also works in **Browse highlights** for the current paper. The copy uses the system clipboard and includes your comment and the vault-relative PDF path. Review it before sharing outside the vault. It is a reading aid. Verify citations against the original paper.
+
+The search window reads paired notes and annotation files on demand. It searches active highlights from saved papers. Close and reopen the window to refresh. To restore a hidden highlight, use **Browse highlights → Removed** in its paper. If a paper is missing, check its matching note and annotation backup.
+
 ## Edit, remove or restore
 
 | Goal | Action |
@@ -46,11 +59,11 @@ The PDF copy goes into `02 Literature/Zotero/PDF`. The matching note starts in `
 
 ![Removing and restoring a highlight.](./images/undo.png)
 
-If you edited a card directly in Markdown, continue editing it there. FolioLark protects those edits from replacement or deletion through the plugin.
+If you edited a card directly in Markdown, continue editing it there. Boann protects those edits from replacement or deletion through the plugin.
 
 ## Adjust your settings
 
-Open **Settings → FolioLark Papers**.
+Open **Settings → Boann**.
 
 | Group | Setting | How to use it |
 | --- | --- | --- |

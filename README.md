@@ -1,18 +1,20 @@
-![FolioLark Papers. A skylark perched on a birdwatching field guide.](./images/cover.png)
+![Boann. Trace every idea to its source.](./images/cover.png)
 
-Read a Zotero PDF beside its Markdown note. Select text for a highlight, add your interpretation, and use the page link to check the original passage later.
+**Boann** opens a Zotero PDF beside its Markdown note in Obsidian. Highlight a passage, add your interpretation, then find it across papers and copy it into your draft with a link to the original page.
 
 **Desktop · Zotero personal library · Read-only import**
 
 [Install in Obsidian](https://community.obsidian.md/plugins/foliolark-papers) · [User guide](./USER_GUIDE.md) · [Desktop ZIP](https://github.com/zjgao-spin/foliolark-papers/releases/latest) · [Report a problem](https://github.com/zjgao-spin/foliolark-papers/issues)
 
-In Obsidian Desktop, go to **Settings → Community plugins → Browse**, search for **FolioLark Papers**, then choose **Install** and **Enable**. Click the **open book** icon in the left ribbon and choose **Quick start**.
+> **Already using FolioLark Papers?** Update in place to get Boann. Your settings, annotations and Zotero launcher keep working. The plugin ID and folder stay `foliolark-papers`.
+
+In Obsidian Desktop, go to **Settings → Community plugins → Browse**, search for **Boann**, then choose **Install** and **Enable**. If your directory still shows **FolioLark Papers**, it is the same plugin. Click the **open book** icon in the left ribbon and choose **Quick start**.
 
 ![Double-click a Zotero attachment on Windows to open a PDF and reading note side by side in Obsidian.](./images/open.png)
 
 **From Zotero on Windows** · Set up the [optional PDF launcher](./windows/README.md) once, then double-click an attachment in Zotero.
 
-**From Obsidian** · Use the FolioLark Papers menu in the left ribbon or the command palette (**Ctrl+P** or **Cmd+P**). This route needs no launcher. Pick one opening method per paper to avoid duplicate copies.
+**From Obsidian** · Use the Boann menu in the left ribbon or the command palette (**Ctrl+P** or **Cmd+P**). This route needs no launcher. Pick one opening method per paper to avoid duplicate copies.
 
 *Illustrations use a fictional study. No personal library, account or screenshot is shown.*
 
@@ -29,6 +31,14 @@ In Obsidian Desktop, go to **Settings → Community plugins → Browse**, search
 **Jump back to the source.** In Live Preview or Reading view, click the rendered highlight card or its page number. The matching PDF opens alongside the note or comes forward in its existing window. A short pulse marks the passage, even on the current page. If coordinates are missing, the link returns to the page. Modifier-clicks keep their normal behavior.
 
 Choose **Continue reading** for papers already in this vault, even when Zotero is closed. Click a local highlight to revise its color or note. If you edited a generated passage in Markdown, continue editing there so the plugin can preserve your changes.
+
+## Write with sources
+
+From any note, choose **Search all highlights** in the open book menu. Search for words in saved paper names, excerpts or comments, then filter by category. Try **Method** to compare protocols, or **Limitation** to review caveats across studies. Press **Enter** to open the first result.
+
+Choose **Copy with source** on a result. Paste on a blank line in your draft to add a Markdown quote with the excerpt, its comment and a PDF page link. Click the rendered quote to check the passage. The copy stays independent of the original highlight.
+
+Search works offline. It reads matching notes and annotation files in this vault when you open the search window. It skips removed highlights and shows the latest saved revision of each imported annotation. See the [user guide](./USER_GUIDE.md#search-across-papers) for examples.
 
 ## Change or remove a highlight
 
@@ -48,25 +58,25 @@ Click marked text in the PDF or use **Browse highlights**. The list also works f
 
 ## Reading preferences
 
-Choose **Settings** from the open book menu or go to **Settings → FolioLark Papers**. Under **Reading**, choose whether the reading note or PDF gets focus first. Set a default category for new notes, or pick a color as you highlight. Under **Zotero**, use **Check connection** to test the local API.
+Choose **Settings** from the open book menu or go to **Settings → Boann**. Under **Reading**, choose whether the reading note or PDF gets focus first. Set a default category for new notes, or pick a color as you highlight. Under **Zotero**, use **Check connection** to test the local API.
 
 ## How import works
 
 - The in-app picker copies selected PDFs of up to 512 MB to **02 Literature/Zotero/PDF**. Existing copies are left alone. Changes to the original PDF do not refresh the copy.
 - Notes begin in **02 Literature/Zotero**. You can move them within the vault. Keep their filenames unchanged.
-- **Automatic import** is on by default. FolioLark checks for Zotero annotations when a PDF opens and once per minute while visible. Turn it off to import only when you choose **Sync annotations**.
+- **Automatic import** is on by default. Boann checks for Zotero annotations when a PDF opens and once per minute while visible. Turn it off to import only when you choose **Sync annotations**.
 - Changed Zotero annotations are appended as revisions. Deletions do not propagate. Local highlights and comments stay in the vault. The original PDF and Zotero records are never edited.
 - The eight categories are Key point, Method, Result, Question, Theory, Application, Reference and Limitation. Each note includes a page link. PDF coordinates are stored separately.
 
 ## Manual installation
 
-Use Obsidian Desktop 1.13 or newer. Download the desktop ZIP from [GitHub Releases](https://github.com/zjgao-spin/foliolark-papers/releases) and extract the foliolark-papers folder into your vault's .obsidian/plugins/ directory. **Updating?** Keep the annotations folder and replace only main.js, styles.css and manifest.json. Restart Obsidian and enable **FolioLark Papers** under Settings → Community plugins. Try it in a test vault first.
+Use Obsidian Desktop 1.13 or newer. Download the desktop ZIP from [GitHub Releases](https://github.com/zjgao-spin/foliolark-papers/releases) and extract the `foliolark-papers` folder into your vault's `.obsidian/plugins/` directory. **Updating?** Keep `annotations/` and `data.json`. Replace only `main.js`, `styles.css` and `manifest.json`. Restart Obsidian and enable **Boann** under Settings → Community plugins. Try it in a test vault first.
 
 The [optional Windows helper](./windows/README.md) in the source repository opens PDFs from Zotero by double-click. The plugin works without it. The helper is installed manually.
 
 ## Privacy and backups
 
-There is no plugin account, payment, analytics or cloud backend. Network requests are read-only GET requests to Zotero Desktop on 127.0.0.1 port 23119 using system curl. The plugin reads personal-library attachment metadata, requests file locations, reads selected PDF files outside the vault to copy them, and imports annotations. It does not request API credentials or contact an AI service. Your own vault sync provider may upload the resulting files.
+There is no plugin account, payment, analytics or cloud backend. Search creates no persistent index. **Copy with source** writes the selected excerpt, comment and vault-relative PDF link to your system clipboard. Check for private comments before sharing. Network requests are read-only GET requests to Zotero Desktop on 127.0.0.1 port 23119 using system curl. The plugin reads personal-library attachment metadata, requests file locations, reads selected PDF files outside the vault to copy them, and imports annotations. It does not request API credentials or contact an AI service. Your own vault sync provider may upload the resulting files.
 
 Before updating or uninstalling, back up your PDFs, notes and the `.obsidian/plugins/foliolark-papers/annotations/` folder. This folder contains excerpts, comments and page coordinates. Keep the folder private. If location data goes missing, **Sync annotations** can rebuild matching Zotero entries. Restore local entries from a backup.
 
@@ -86,11 +96,11 @@ Before updating or uninstalling, back up your PDFs, notes and the `.obsidian/plu
 
 ## Contributors
 
-- [zjgao-spin](https://github.com/zjgao-spin) maintains FolioLark Papers and directs the product.
+- [zjgao-spin](https://github.com/zjgao-spin) maintains Boann and directs the product.
 - OpenAI Codex assisted with plugin development, testing, documentation and release preparation.
 
 ## Development
 
-The unbundled main.js is the runtime source. There is no build step or package installation. Run 'node --test' with Node.js 20 or later. Tests use synthetic data by default. The cover was generated with AI. The three diagrams were drawn from scratch with fictional content.
+The unbundled main.js is the runtime source. There is no build step or package installation. Run 'node --test' with Node.js 20 or later. Tests use synthetic data by default. The cover and launcher diagram have editable SVG sources in `images/`. The diagrams use fictional examples.
 
-License: MIT. Independent community project. Unaffiliated with Obsidian or Zotero.
+[MIT license](./LICENSE). Independent community project. Unaffiliated with Obsidian or Zotero.

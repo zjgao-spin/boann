@@ -228,9 +228,28 @@
   color: var(--text-normal);
 }
 .zs-list {
-  margin-top: 12px;
+  margin-top: 8px;
   max-height: 50vh;
   overflow: auto;
+}
+.zs-library .zs-count {
+  margin: 12px 0 0;
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  font-variant-numeric: tabular-nums;
+}
+.zs-library .zs-source {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--text-normal);
+  font-size: var(--font-ui-small);
+  font-weight: 600;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.zs-library .zs-more {
+  display: block;
+  margin: 8px auto;
 }
 .zs-item {
   border-left: 3px solid;
@@ -259,6 +278,7 @@
   font-weight: 600;
 }
 .zs-list .zs-open div {
+  overflow-wrap: anywhere;
   white-space: pre-line;
   font-size: 14px;
   line-height: 1.55;
@@ -271,6 +291,12 @@
 .zs-tools {
   padding: 0 8px 6px;
   justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.zs-tools button:first-child {
+  color: var(--text-accent);
+  margin-right: auto;
 }
 .zs-action {
   margin-top: 14px;
@@ -380,7 +406,8 @@
 }
 
 .callout[data-callout^='zs-'] .callout-title,
-.callout[data-callout^='zs-'] .callout-content p {
+.callout[data-callout^='zs-'] .callout-content p,
+.callout[data-callout='quote'][data-callout-metadata^='boann-'] {
   cursor: pointer;
 }
 .callout[data-callout^='zs-']:hover .callout-title a.internal-link {

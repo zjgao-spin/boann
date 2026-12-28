@@ -12,7 +12,8 @@ from urllib.request import Request, urlopen
 
 API = "https://api.github.com/repos/zjgao-spin/foliolark-papers/releases"
 FIELDS = ("date_utc", "main_js", "desktop_zip")
-ARCHIVE = re.compile(r"foliolark-papers-[0-9][0-9A-Za-z.+_-]*-desktop\.zip")
+# Include the original release assets so the rename preserves the cumulative count.
+ARCHIVE = re.compile(r"(?:foliolark-papers|boann)-[0-9][0-9A-Za-z.+_-]*-desktop\.zip")
 NAVY, MUTED = "#182f46", "#526575"
 
 
@@ -23,7 +24,7 @@ def releases():
     while True:
         request = Request(
             f"{API}?per_page=100&page={page}",
-            headers={"Accept": "application/vnd.github+json", "User-Agent": "FolioLark-Papers-stats"},
+            headers={"Accept": "application/vnd.github+json", "User-Agent": "Boann-stats"},
         )
         with urlopen(request, timeout=30) as response:
             batch = json.load(response)
@@ -82,7 +83,7 @@ def chart(rows):
     parts = [
         '<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="430" '
         'viewBox="0 0 1040 430" role="img" aria-labelledby="heading description">',
-        '<title id="heading">FolioLark Papers download history</title>',
+        '<title id="heading">Boann download history</title>',
         f'<desc id="description">{description}</desc>',
         '<rect width="1040" height="430" fill="#faf8f1" rx="18"/>',
         '<g font-family="Segoe UI,Arial,sans-serif">',

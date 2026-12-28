@@ -1,9 +1,9 @@
 {
   "id": "foliolark-papers",
-  "name": "FolioLark Papers",
-  "version": "0.1.4",
+  "name": "Boann",
+  "version": "0.2.0",
   "minAppVersion": "1.13.0",
-  "description": "Read Zotero PDFs beside Markdown notes, import annotations, and jump from each highlight back to its page.",
-  "author": "FolioLark Papers contributors",
+  "description": "Read Zotero PDFs beside Markdown notes, search highlights across papers, and copy excerpts with links back to the source.",
+  "author": "Boann contributors",
   "isDesktopOnly": true
 }

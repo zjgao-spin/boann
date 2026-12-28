@@ -168,7 +168,8 @@ module.exports = class ReadingDesk extends Plugin {
     } catch {
       this.settings = preferences({ autoImport: false })
       new Notice(
-        'FolioLark Papers could not load preferences. Automatic import is paused.',
+        this.manifest.name +
+          ' could not load preferences. Automatic import is paused.',
       )
     }
     this.savedSettings = this.settings
@@ -193,7 +194,7 @@ module.exports = class ReadingDesk extends Plugin {
     })
     this.ribbon = this.addRibbonIcon(
       'book-open-text',
-      'FolioLark Papers',
+      this.manifest.name,
       (event) => this.openMenu(event),
     )
     const cite = () => {
@@ -269,6 +270,7 @@ module.exports = class ReadingDesk extends Plugin {
     const hasPaper = !!this.marks.contextPDF()
     action('Open paper from Zotero', 'library', () => this.pick())
     action('Continue reading', 'book-open', () => this.resume())
+    action('Search all highlights', 'search', () => this.marks.browse(true))
     menu.addSeparator()
     action(
       'Browse highlights',
@@ -282,7 +284,7 @@ module.exports = class ReadingDesk extends Plugin {
     action('Settings', 'settings', () => {
       const panel = this.app.setting
       if (!panel?.openTabById || !panel.open)
-        return new Notice('Open Settings → FolioLark Papers.')
+        return new Notice('Open Settings → ' + this.manifest.name + '.')
       panel.open()
       panel.openTabById(this.manifest.id)
     })
@@ -294,7 +296,7 @@ module.exports = class ReadingDesk extends Plugin {
       )
     else menu.showAtMouseEvent(event)
   }
-  saved() {
+  savedPDFs() {
     return this.app.vault
       .getFiles()
       .filter(
@@ -303,10 +305,12 @@ module.exports = class ReadingDesk extends Plugin {
           / - [0-9A-F]{12}\.pdf$/.test(f.name),
       )
       .sort((a, b) => b.stat.mtime - a.stat.mtime)
-      .map((f) => ({
-        filename: f.basename.slice(0, -15) + '.pdf',
-        saved: f.basename.slice(-12),
-      }))
+  }
+  saved() {
+    return this.savedPDFs().map((f) => ({
+      filename: f.basename.slice(0, -15) + '.pdf',
+      saved: f.basename.slice(-12),
+    }))
   }
   resume() {
     const files = this.saved()
@@ -352,6 +356,10 @@ module.exports = class ReadingDesk extends Plugin {
       step(
         '3. Read and annotate',
         'Select text on one page. Choose a color or Note. Click the card in your note to return to the passage.',
+      )
+      step(
+        '4. Reuse a passage',
+        'Choose Search all highlights, then Copy with source. Paste the excerpt and its PDF link into another note.',
       )
     }
     el.createDiv({
@@ -738,6 +746,11 @@ class Marks {
       name: 'Browse highlights',
       callback: () => this.browse(),
     })
+    p.addCommand({
+      id: 'search-highlights',
+      name: 'Search all highlights',
+      callback: () => this.browse(true),
+    })
     this.docs = new Set()
     this.bind = (doc) => {
       if (this.docs.has(doc)) return
@@ -795,6 +808,7 @@ class Marks {
     )
     p.register(() => {
       this.dead = true
+      for (const panel of this.panels || []) panel.close()
       this.btn?.remove()
       for (const doc of this.docs)
         doc.querySelectorAll('.zs-layer').forEach((x) => x.remove())
@@ -1348,7 +1362,9 @@ class Marks {
         )
       )
         return
-      const card = target.closest('.callout[data-callout^="zs-"]')
+      const card = target.closest(
+        '.callout[data-callout^="zs-"], .callout[data-callout="quote"][data-callout-metadata^="boann-"]',
+      )
       const anchor = target.closest('a.internal-link')
       if (!card && !anchor) return
       const pageLink =
@@ -1388,7 +1404,7 @@ class Marks {
       this.navigate(
         pdf,
         Number(match[2]),
-        card?.dataset.calloutMetadata,
+        card?.dataset.calloutMetadata?.replace(/^boann-/, ''),
         origin,
       )
     }
@@ -1664,22 +1680,160 @@ class Marks {
       q = b.rects?.[0]
     return !!p && !!q && Math.abs(p[0] - q[0]) < 3 && Math.abs(p[1] - q[1]) < 3
   }
-  async browse() {
-    const pdf = this.contextPDF()
-    if (!pdf) return new Notice('Select a paper or its reading note first.')
-    const note = this.note(pdf)
-    if (!note)
+  // Pair managed cards with their coordinates in one pass. Use the Markdown
+  // bodies, including unsaved edits, instead of stale annotation text.
+  async highlightRows(pdf, note) {
+    const text = (
+      this.editor(note)?.getValue() ?? (await this.app.vault.read(note))
+    ).replace(/\r\n/g, '\n')
+    const cards = new Map()
+    for (const match of text.matchAll(
+      /^> \[!zs-[a-z]+\|([0-9a-f]{12})\] [^\n]*((?:\n>[^\n]*)*)/gm,
+    )) {
+      if (!cards.has(match[1])) cards.set(match[1], match[2])
+    }
+    const records = await this.records(pdf)
+    const latest = new Map()
+    const paper = pdf.basename.slice(0, -15)
+    for (const m of records) {
+      const token = this.token(m)
+      if (!cards.has(token)) continue
+      const body = cards.get(token)
+      cards.delete(token)
+      const i = m.id.startsWith('local-') ? palette.indexOf(m.color) : -1
+      const label = (names[i] || 'Zotero') + ' · p. ' + m.page
+      const live = this.previewText({ text: body })
+      const haystack = [paper, label, live]
+        .join(' ')
+        .normalize('NFKC')
+        .toLowerCase()
+      latest.set(this.family(m), {
+        m,
+        pdf,
+        note,
+        paper,
+        live,
+        i,
+        label,
+        body,
+        haystack,
+      })
+    }
+    const rows = [...latest.values()].sort((a, b) => this.compare(a.m, b.m))
+    return { rows, incomplete: cards.size > 0 }
+  }
+  // Search is an on-demand snapshot. Only read notes paired with saved
+  // PDFs. Avoid a vault-wide text index and cap parallel disk reads.
+  async scanPapers(cancelled = () => false, progress = () => {}) {
+    const vault = this.app.vault
+    const files = this.p.savedPDFs()
+    const byName = new Map()
+    for (const f of vault.getMarkdownFiles()) {
+      if (/ - [0-9A-F]{12}$/.test(f.basename))
+        byName.set(f.basename, byName.has(f.basename) ? null : f)
+    }
+    const rows = []
+    let incomplete = false
+    for (let start = 0; start < files.length && !cancelled(); start += 4) {
+      const batch = files.slice(start, start + 4)
+      const results = await Promise.all(
+        batch.map(async (pdf) => {
+          const note =
+            vault.getAbstractFileByPath(folder + '/' + pdf.basename + '.md') ||
+            byName.get(pdf.basename)
+          if (!note || cancelled()) return null
+          try {
+            return await this.highlightRows(pdf, note)
+          } catch {
+            return null
+          }
+        }),
+      )
+      if (cancelled()) break
+      for (const result of results) {
+        if (!result || result.incomplete) incomplete = true
+        if (result)
+          for (const row of result.rows) if (!row.m.hidden) rows.push(row)
+      }
+      progress(start + batch.length, files.length)
+    }
+    return { rows, incomplete }
+  }
+  matchRows(rows, query, category, removed = false) {
+    const terms = query.normalize('NFKC').trim().toLowerCase().split(/\s+/)
+    return rows.filter(
+      ({ m, i, haystack }) =>
+        !!m.hidden === removed &&
+        (!category || category === (i < 0 ? 'z' : m.color)) &&
+        terms.every((term) => haystack.includes(term)),
+    )
+  }
+  resultPreview(live, query) {
+    if (!live) return 'View page'
+    const text = live.toLowerCase()
+    const hits = query
+      .trim()
+      .toLowerCase()
+      .split(/\s+/)
+      .filter(Boolean)
+      .map((term) => text.indexOf(term))
+      .filter((at) => at >= 0)
+    const at = hits.length ? Math.min(...hits) : 0
+    if (at < 95 && text.slice(0, at).split('\n').length <= 3) return live
+    // Show the matching sentence even when it falls beyond the preview.
+    const from = Math.max(at - 48, text.lastIndexOf('\n', at) + 1)
+    return '… ' + live.slice(from).trimStart()
+  }
+  sourceQuote({ pdf, m, paper, body }) {
+    // A separate quote namespace keeps a pasted copy out of the editable
+    // highlight collection, even when both cards are in the same note.
+    const title = plain(paper.replace(/[\[\]|]/g, ' '))
+    return (
+      '> [!quote|boann-' +
+      this.token(m) +
+      '] [[' +
+      pdf.path +
+      '#page=' +
+      m.page +
+      '|' +
+      title +
+      ' · p. ' +
+      m.page +
+      ']]' +
+      body +
+      '\n'
+    )
+  }
+  async copySource(row, doc) {
+    try {
+      await doc.defaultView.navigator.clipboard.writeText(this.sourceQuote(row))
+    } catch {
+      throw Error('Could not copy. Allow clipboard access and try again.')
+    }
+    new Notice('Excerpt and source link copied', 1700)
+  }
+  async browse(all = false) {
+    const current = all ? null : this.contextPDF()
+    if (!all && !current)
+      return new Notice('Select a paper or its reading note first.')
+    const currentNote = current && this.note(current)
+    if (!all && !currentNote)
       return new Notice('Use Continue reading to open the matching note.')
     const modal = new Modal(this.app)
-    modal.setTitle('Highlights')
+    modal.setTitle(all ? 'Search all highlights' : 'Highlights')
     modal.modalEl.addClass('zs-library')
     const el = modal.contentEl
-    el.createDiv({ cls: 'zs-paper', text: pdf.basename.slice(0, -15) })
+    if (!all)
+      el.createDiv({ cls: 'zs-paper', text: current.basename.slice(0, -15) })
     const filters = el.createDiv('zs-filters')
     const search = filters.createEl('input', {
       type: 'search',
-      placeholder: 'Search excerpts and notes…',
-      attr: { 'aria-label': 'Search excerpts and notes' },
+      placeholder: all
+        ? 'Search papers, excerpts and comments…'
+        : 'Search excerpts and comments…',
+      attr: {
+        'aria-label': all ? 'Search all highlights' : 'Search this paper',
+      },
     })
     const select = filters.createEl('select', {
       attr: { 'aria-label': 'Category' },
@@ -1689,33 +1843,37 @@ class Marks {
       select.createEl('option', { value: palette[i], text: name }),
     )
     select.createEl('option', { value: 'z', text: 'Zotero' })
-    const tabs = el.createDiv('zs-tabs')
-    const active = tabs.createEl('button'),
-      hidden = tabs.createEl('button')
+    const tabs = all ? null : el.createDiv('zs-tabs')
+    const active = tabs?.createEl('button'),
+      hidden = tabs?.createEl('button')
+    const status = el.createDiv({ cls: 'zs-count', attr: { role: 'status' } })
     const warning = el.createDiv('flp-detail')
     warning.hidden = true
     const list = el.createDiv('zs-list')
     let removed = false,
       rows = [],
-      version = 0
+      version = 0,
+      limit = 30,
+      loading = true
     const draw = () => {
       list.empty()
+      if (loading) return
       const n = rows.filter((x) => x.m.hidden).length
-      active.textContent = 'Highlights · ' + (rows.length - n)
-      hidden.textContent = 'Removed · ' + n
-      active.setAttribute('aria-pressed', String(!removed))
-      hidden.setAttribute('aria-pressed', String(removed))
-      for (const { m, live } of rows) {
-        if (!!m.hidden !== removed) continue
-        const i = m.id.startsWith('local-') ? palette.indexOf(m.color) : -1
-        if (select.value && select.value !== (i < 0 ? 'z' : m.color)) continue
-        const title = (names[i] || 'Zotero') + ' · p. ' + m.page
-        if (
-          !(title + ' ' + live)
-            .toLowerCase()
-            .includes(search.value.trim().toLowerCase())
-        )
-          continue
+      if (!all) {
+        active.textContent = 'Highlights · ' + (rows.length - n)
+        hidden.textContent = 'Removed · ' + n
+        active.setAttribute('aria-pressed', String(!removed))
+        hidden.setAttribute('aria-pressed', String(removed))
+      }
+      const matches = this.matchRows(rows, search.value, select.value, removed)
+      const papers = new Set(matches.map((row) => row.pdf)).size
+      status.textContent =
+        matches.length +
+        (matches.length === 1 ? ' match' : ' matches') +
+        (all ? ' in ' + papers + (papers === 1 ? ' paper' : ' papers') : '')
+      for (const row of matches.slice(0, limit)) {
+        const { pdf, note, m, live, i, label, paper } = row
+        const title = all ? paper + ' · ' + label : label
         const item = list.createDiv('zs-item')
         item.style.borderLeftColor = m.hidden
           ? 'var(--text-faint)'
@@ -1724,20 +1882,28 @@ class Marks {
           cls: 'zs-open',
           attr: { title: 'Go to passage' },
         })
-        b.createEl('strong', { text: title })
-        b.createDiv({ text: live || 'View page' })
+        if (all) b.createSpan({ cls: 'zs-source', text: paper })
+        b.createEl('strong', { text: label })
+        b.createDiv({ text: this.resultPreview(live, search.value) })
         b.onclick = () => {
           modal.close()
-          const source = this.app.workspace
-            .getLeavesOfType('markdown')
-            .find((l) => l.view.file === note && l.view.containerEl.offsetWidth)
+          const w = this.app.workspace
+          const source =
+            all && w.activeLeaf?.view.file?.extension === 'md'
+              ? w.activeLeaf
+              : w
+                  .getLeavesOfType('markdown')
+                  .find(
+                    (l) =>
+                      l.view.file === note && l.view.containerEl.offsetWidth,
+                  )
           this.navigate(pdf, m.page, this.token(m), source)
         }
         const controls = item.createDiv('zs-tools')
-        const action = (label, fn) => {
+        const action = (label, fn, hint = label) => {
           const btn = controls.createEl('button', {
             text: label,
-            attr: { 'aria-label': label + ' · ' + title },
+            attr: { 'aria-label': label + ' · ' + title, title: hint },
           })
           btn.onclick = async () => {
             btn.disabled = true
@@ -1750,10 +1916,32 @@ class Marks {
             }
           }
         }
+        action(
+          'Copy with source',
+          () => this.copySource(row, el.ownerDocument),
+          'Copy the full excerpt, any comment and the PDF link as Markdown.',
+        )
+        if (all) continue
         if (i >= 0) action('Edit', () => this.manage(pdf, m, el.ownerDocument))
         action(removed ? 'Restore' : 'Remove highlight', () =>
           this.toggle(pdf, m),
         )
+      }
+      if (matches.length > limit) {
+        const more = list.createEl('button', {
+          cls: 'zs-more',
+          text: 'Show more',
+        })
+        more.onclick = () => {
+          const top = list.scrollTop
+          const previous = limit
+          limit += 30
+          draw()
+          list.scrollTop = top
+          list
+            .querySelectorAll('.zs-open')
+            [previous]?.focus({ preventScroll: true })
+        }
       }
       if (!list.children.length && (warning.hidden || rows.length))
         list.createEl('p', {
@@ -1761,54 +1949,76 @@ class Marks {
           text:
             search.value || select.value
               ? 'No matches. Try another search or category.'
-              : removed
-                ? 'Removed highlights will appear here.'
-                : n
-                  ? 'Check Removed to restore a highlight.'
-                  : 'Select text in the PDF to add your first highlight.',
+              : all
+                ? 'No active highlights yet. Open a paper and highlight a passage or import annotations from Zotero.'
+                : removed
+                  ? 'Removed highlights will appear here.'
+                  : n
+                    ? 'Check Removed to restore a highlight.'
+                    : 'Select text in the PDF to add your first highlight.',
         })
     }
     const refresh = async () => {
       const seq = ++version
+      const cancelled = () => this.dead || seq !== version
+      status.textContent = 'Reading highlights…'
       try {
-        const s =
-          this.editor(note)?.getValue() ?? (await this.app.vault.read(note))
-        const latest = new Map()
-        const records = await this.records(pdf)
-        for (const m of records) {
-          const b = this.block(s, m)
-          if (b) latest.set(this.family(m), { m, live: this.previewText(b) })
-        }
-        if (seq !== version) return
-        const known = new Set(records.map((x) => this.token(x)))
-        warning.hidden = ![
-          ...s.matchAll(/^> \[!zs-[a-z]+\|([0-9a-f]{12})\]/gm),
-        ].some((x) => !known.has(x[1]))
+        const result = all
+          ? await this.scanPapers(cancelled, (done, total) => {
+              status.textContent = 'Reading papers · ' + done + ' of ' + total
+            })
+          : await this.highlightRows(current, currentNote)
+        if (cancelled()) return
+        warning.hidden = !result.incomplete
         warning.textContent = warning.hidden
           ? ''
-          : 'Some highlights are missing location data. Run Sync annotations for Zotero excerpts. For local highlights, restore the annotations folder from backup.'
-        rows = [...latest.values()].sort((a, b) => this.compare(a.m, b.m))
+          : all
+            ? 'Some papers are missing a note or readable highlight data. Check the reading notes and your annotations backup.'
+            : 'Some highlights are missing location data. Run Sync annotations for Zotero excerpts. For local highlights, restore the annotations folder from backup.'
+        rows = result.rows
+        loading = false
         draw()
-      } catch (e) {
-        new Notice('Cannot read highlights. ' + e.message)
+      } catch {
+        if (cancelled()) return
+        loading = true
+        list.empty()
+        status.textContent =
+          'Could not read highlights. Check the reading note and annotations folder.'
       }
     }
     this.panels ??= new Set()
-    refresh.pdf = pdf
+    refresh.pdf = current
+    refresh.close = () => modal.close()
     this.panels.add(refresh)
     modal.onClose = () => {
       this.panels.delete(refresh)
       version++
     }
-    active.onclick = () => {
-      removed = false
+    const reset = () => {
+      limit = 30
+      list.scrollTop = 0
       draw()
     }
-    hidden.onclick = () => {
-      removed = true
-      draw()
+    if (!all) {
+      active.onclick = () => {
+        removed = false
+        reset()
+      }
+      hidden.onclick = () => {
+        removed = true
+        reset()
+      }
     }
-    search.oninput = select.onchange = draw
+    search.oninput = select.onchange = reset
+    search.onkeydown = (event) => {
+      if (event.isComposing || event.ctrlKey || event.metaKey || event.altKey)
+        return
+      const first = list.querySelector('.zs-open')
+      if (!first || !['Enter', 'ArrowDown'].includes(event.key)) return
+      event.preventDefault()
+      if (event.key === 'Enter') first.click()
+      else first.focus()
+    }
     modal.open()
     search.focus()
     await refresh()

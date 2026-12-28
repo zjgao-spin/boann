@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="646" viewBox="0 0 1400 646">
+<rect width="1400" height="646" fill="#f5f2ea"/>
+<g font-family="Segoe UI,Arial" fill="#1c2c45">
+  <text x="49" y="67" font-size="42" font-family="Georgia">From Zotero to Obsidian</text>
+  <text x="1348" y="63" font-size="17" letter-spacing="2" text-anchor="end" fill="#576563">WINDOWS  /  OPTIONAL LAUNCHER</text>
+  <circle cx="67" cy="130" r="19" fill="#263e56"/><text x="67" y="137" font-size="20" font-weight="600" fill="white" text-anchor="middle">1</text>
+  <text x="100" y="139" font-size="26" font-weight="600">Double-click a PDF in Zotero</text>
+  <circle cx="631" cy="130" r="19" fill="#263e56"/><text x="631" y="137" font-size="20" font-weight="600" fill="white" text-anchor="middle">2</text>
+  <text x="664" y="139" font-size="26" font-weight="600">Read and take notes in Obsidian</text>
+  <rect x="48" y="169" width="466" height="354" rx="13" fill="white" stroke="#d3d5d5"/>
+  <path d="M61 169h440q13 0 13 13v44H48v-44q0-13 13-13" fill="#e8eaed"/>
+  <text x="73" y="207" font-size="24" font-weight="600" fill="#aa3a35">Zotero</text>
+  <rect x="246" y="181" width="244" height="33" rx="7" fill="#fff"/>
+  <circle cx="267" cy="196" r="7" stroke="#647283" fill="none" stroke-width="1.9"/><path d="M272 201l6 6" stroke="#647283" stroke-width="2"/>
+  <text x="290" y="204" font-size="17" fill="#607486">Search</text>
+  <text x="74" y="266" fill="#667482" font-size="16" font-weight="600" letter-spacing="1.4">MY LIBRARY</text>
+  <g stroke="#e1e6e7"><path d="M69 283H493M69 333H493M69 448H493"/></g>
+  <g font-size="20">
+  <g stroke="#8799aa" stroke-width="1.7" fill="none">
+  <rect x="90" y="297" width="19" height="22" rx="2"/><path d="M94 303h11m-11 5h11m-11 5h7"/>
+  <rect x="90" y="348" width="19" height="22" rx="2"/><path d="M94 354h11m-11 5h11m-11 5h7"/>
+  <rect x="90" y="468" width="19" height="22" rx="2"/><path d="M94 474h11m-11 5h11m-11 5h7"/>
+  </g>
+  <path d="M68 355l7 8 7-8" fill="none" stroke="#263e56" stroke-width="2"/>
+  <text x="123" y="316" fill="#76808c">A field guide to grassland birds</text>
+  <text x="123" y="367" font-weight="600">Meadow birds at dawn</text>
+  <text x="123" y="487" fill="#76808c">Seasonal changes in bird calls</text>
+  <rect x="66" y="382" width="430" height="53" rx="7" fill="#dbe9fc"/>
+  <rect x="110" y="396" width="43" height="27" rx="4" fill="#b7483e"/>
+  <text x="131" y="415" font-size="14" font-weight="700" fill="white" text-anchor="middle">PDF</text>
+  <text x="166" y="416">Meadow birds at dawn.pdf</text>
+  </g>
+  <g transform="translate(422 411) rotate(-17)"><path d="M0 0v36l9 -9 7 14 8 -4 -7 -14 12 -1z" fill="#1c2c45" stroke="white" stroke-width="2"/><path d="M-6 -8l-7 -8m12 5 1 -12m6 15 8 -9" stroke="#1c2c45" stroke-width="2.6" stroke-linecap="round"/></g>
+  <path d="M534 352H593m-18 -17 19 17 -19 17" fill="none" stroke="#407b65" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="613" y="169" width="738" height="354" rx="13" fill="#fff" stroke="#d3d5d5"/>
+  <path d="M626 169h712q13 0 13 13v44H613v-44q0-13 13-13" fill="#eae8f3"/>
+  <text x="640" y="207" font-size="24" font-weight="600" fill="#60469a">Obsidian</text>
+  <text x="1323" y="206" font-size="19" text-anchor="end" fill="#655a80">Boann</text>
+  <path d="M986 226V523" stroke="#d3d5d5" stroke-width="2"/>
+  <text x="639" y="266" fill="#667482" font-size="16" font-weight="600" letter-spacing="1.4">PDF</text>
+  <text x="958" y="266" font-size="17" text-anchor="end" fill="#657180">4 / 12</text>
+  <text x="1014" y="266" fill="#667482" font-size="16" font-weight="600" letter-spacing="1.4">READING NOTE</text>
+  <g font-family="Georgia" font-size="19">
+  <text x="639" y="309" font-size="24" font-weight="bold">Meadow birds at dawn</text>
+  <text x="639" y="352">We surveyed six grassland sites.</text>
+  <path d="M636 364h314v25H636zM636 392h284v25H636z" fill="#bfe5d5"/>
+  <text x="639" y="384">We recorded birdsong for ten</text>
+  <text x="639" y="411">minutes at each site before</text>
+  <path d="M636 420h77v24H636z" fill="#bfe5d5"/>
+  <text x="639" y="439">sunrise.</text>
+  </g>
+  <g stroke="#e1e0db" stroke-width="5" stroke-linecap="round"><path d="M641 464h305m-305 17h231"/></g>
+  <rect x="1013" y="288" width="313" height="207" rx="9" fill="#edf6f1"/><rect x="1012" y="288" width="5" height="207" rx="2" fill="#449673"/>
+  <g font-size="18">
+   <text x="1036" y="321" font-weight="600">Method</text>
+   <text x="1122" y="321" fill="#316c56" text-decoration="underline">p. 4</text>
+   <text x="1036" y="354">We recorded birdsong for ten</text>
+   <text x="1036" y="379">minutes at each site before</text>
+   <text x="1036" y="404">sunrise.</text>
+   <path d="M1036 418h267" stroke="#b5d7c7"/>
+   <text x="1036" y="445" fill="#41745f" font-weight="600" font-size="16">My note</text>
+   <text x="1036" y="472">What if we started later?</text>
+  </g>
+  <text x="700" y="578" font-size="23" text-anchor="middle" font-weight="600">Without the launcher, use the Obsidian command palette.</text>
+  <text x="700" y="612" font-size="21" text-anchor="middle" fill="#355c52">Boann: Open paper from Zotero</text>
+</g></svg>

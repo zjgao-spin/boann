@@ -72,7 +72,7 @@ async function load(data = null) {
   vm.runInNewContext(source, sandbox)
   const plugin = new sandbox.module.exports()
   Object.assign(plugin, {
-    manifest: { id: 'foliolark-papers', name: 'FolioLark Papers' },
+    manifest: require('../manifest.json'),
     app: {
       workspace: {
         on() {},
@@ -102,7 +102,9 @@ async function load(data = null) {
     registerEvent() {},
     registerDomEvent() {},
     registerInterval() {},
-    registerObsidianProtocolHandler() {},
+    registerObsidianProtocolHandler(id) {
+      this.protocol = id
+    },
   })
   await plugin.onload()
   return {
@@ -120,7 +122,9 @@ async function load(data = null) {
 test('one menu and existing commands route to the same actions', async () => {
   const { plugin, commands, ribbons, items, calls, shown } = await load()
   assert.equal(ribbons.length, 1)
-  assert.equal(ribbons[0].title, 'FolioLark Papers')
+  assert.equal(ribbons[0].title, 'Boann')
+  assert.equal(plugin.manifest.id, 'foliolark-papers')
+  assert.equal(plugin.protocol, plugin.manifest.id)
   assert.equal(ribbons[0].icon, 'book-open-text')
   const event = { clientX: 5, clientY: 10 }
   plugin.marks.contextPDF = () => null
@@ -128,10 +132,12 @@ test('one menu and existing commands route to the same actions', async () => {
   assert.equal(shown[0], event)
   assert.equal(items['Browse highlights'], null)
   assert.equal(items['Sync annotations'], null)
+  assert.equal(typeof items['Search all highlights'], 'function')
   plugin.pick = () => calls.push('open-paper')
   plugin.resume = () => calls.push('resume')
   plugin.guide = () => calls.push('quick-start')
-  plugin.marks.browse = () => calls.push('browse')
+  plugin.marks.browse = (all) =>
+    calls.push(all ? 'search-highlights' : 'browse')
   plugin.marks.contextPDF = () => leaf.view.file
   plugin.marks.pull = (target, manual) => {
     assert.equal(target.view.file, leaf.view.file)
@@ -144,6 +150,7 @@ test('one menu and existing commands route to the same actions', async () => {
   const actions = {
     'Open paper from Zotero': 'open-paper',
     'Continue reading': 'resume',
+    'Search all highlights': 'search-highlights',
     'Browse highlights': 'browse',
     'Sync annotations': 'sync',
     'Quick start': 'quick-start',

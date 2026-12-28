@@ -45,6 +45,17 @@ class SnapshotTests(unittest.TestCase):
             self.assertEqual(request.call_count, 2)
             self.assertTrue(request.call_args.args[0].full_url.endswith("&page=2"))
 
+    def test_rename_preserves_desktop_downloads(self):
+        current = {"assets": [
+            {"name": "main.js", "download_count": 3, "id": 13},
+            {"name": "boann-0.2.0-desktop.zip", "download_count": 4, "id": 14},
+            {"name": "boann-0.2.0-source.zip", "download_count": 21},
+            {"name": "other-0.2.0-desktop.zip", "download_count": 7},
+        ]}
+        snapshot(DATA + [current], date(2026, 1, 4))
+        self.assertEqual(self.history.read_text().splitlines()[-1], "2026-01-04,15,6")
+        self.assertEqual(ET.parse(self.figure).findtext("{*}title"), "Boann download history")
+
     def test_snapshots_are_observations(self):
         first = date(2026, 1, 2)
         snapshot(DATA, first)

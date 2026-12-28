@@ -1,0 +1,106 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="425" viewBox="0 0 1400 425" role="img" aria-labelledby="title desc">
+  <title id="title">Boann</title>
+  <desc id="desc">Trace every idea to its source. A river winds between green hills toward the rising sun.</desc>
+  <defs>
+    <linearGradient id="water" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#f4db9c"/>
+      <stop offset=".22" stop-color="#bae0cb"/>
+      <stop offset=".53" stop-color="#76b9ae"/>
+      <stop offset="1" stop-color="#247c80"/>
+    </linearGradient>
+    <pattern id="engraving" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(28)">
+      <path d="M0 0V5" stroke="#faf6e8" stroke-width="1.35"/>
+    </pattern>
+    <g id="poplar">
+      <path d="M-1 0L-2-13Q-7-15-6-22Q-10-26-6-36Q-7-40-4-47Q-3-56 0-59Q4-54 4-46Q8-40 6-34Q9-28 6-23Q7-14 1-12L1 0Z"/>
+      <path d="M0-46V-14M0-23L-4-29M0-30L3-36" fill="none" stroke="#fcf6dd" stroke-opacity=".3" stroke-width="1"/>
+    </g>
+    <g id="gull">
+      <path d="M-17-5Q-6-5 0 1Q5-6 18-8Q8-6 0 5Q-7-2-17-5Z"/>
+    </g>
+  </defs>
+
+  <path fill="#faf7ed" d="M0 0H1400V425H0Z"/>
+  <g font-family="Georgia,'Times New Roman',serif">
+    <text x="82" y="231" font-size="168" letter-spacing="-6" fill="#163846">Boann</text>
+    <text x="91" y="299" font-size="34" font-style="italic" fill="#34645e">Trace every idea to its source.</text>
+  </g>
+
+  <!-- First light over the valley -->
+  <circle cx="1080" cy="130" r="68" fill="#e7ae4d"/>
+  <g fill="none" stroke="#faf7ed" stroke-linecap="round">
+    <path d="M946 115H1036M969 119H1019M1120 138H1216M1091 144H1180M983 154H1052" stroke-width="2.5"/>
+    <path d="M1046 115H1058M1104 138H1111M990 160H1078"/>
+  </g>
+  <g fill="#204f55">
+    <use href="#gull" transform="translate(801 93) rotate(9) scale(.8)"/>
+    <use href="#gull" transform="translate(850 68) rotate(-5)"/>
+    <use href="#gull" transform="translate(890 95) rotate(-9) scale(.58)"/>
+  </g>
+  <path fill="#d2ddcc" d="M673 271C758 226 859 127 929 151C973 164 1014 184 1061 175C1170 151 1253 80 1400 91V425H700Z"/>
+  <path fill="#a9c6b7" d="M679 246C834 185 866 145 965 174Q1044 198 1127 173C1182 154 1286 106 1400 136V425H724Z"/>
+  <path fill="#87b2a4" d="M654 272Q861 172 979 186C1116 205 1200 125 1400 119V425H688Z"/>
+  <path fill="#719c8e" d="M574 376C679 218 779 173 900 183Q1005 191 1096 202L1400 237V425H580Z"/>
+  <g fill="none" stroke="#f8f5df" stroke-width="1.2" opacity=".75">
+    <path d="M735 216Q818 175 910 188T1070 198M784 204Q830 185 904 192T1012 202M799 205Q843 190 906 197L962 202"/>
+    <path d="M1151 180Q1291 133 1379 134M1197 170Q1281 142 1371 139M1259 158Q1336 141 1405 144"/>
+  </g>
+
+  <!-- Water and narrow gravel edges -->
+  <path fill="url(#water)" d="M1066 187C1032 194 912 199 956 209C998 219 1156 213 1154 239C1152 265 831 273 846 309C864 350 1240 324 1364 425H699C552 276 1079 256 1073 234C1068 217 894 222 926 204C943 195 1034 193 1051 187Z"/>
+  <path fill="#558e81" d="M1400 127C1292 138 1298 161 1198 169C1153 172 1103 184 1066 187C1032 194 912 199 956 209C998 219 1156 213 1154 239C1152 265 831 273 846 309C864 350 1240 324 1364 425H1400Z"/>
+  <path fill="#447f73" d="M1400 170Q1310 151 1200 190C1142 207 1038 193 969 208C1162 216 1215 212 1230 263L1400 260Z"/>
+  <path fill="#426f65" d="M510 426C601 329 716 277 812 249C863 234 967 230 1012 226C1108 233 1000 246 873 266C686 300 582 356 699 425Z"/>
+  <g fill="none" stroke-linecap="round" stroke="#f8f1cd">
+    <path d="M1045 191Q865 205 989 214Q1146 221 1117 237C1072 256 883 261 799 298C709 338 932 356 1086 375Q1269 399 1287 434" stroke-width="2.4"/>
+    <path d="M1036 195L995 198M1037 223Q1098 228 1090 235Q1080 246 951 262M1061 255Q964 267 918 277M956 259Q772 284 742 308Q683 357 914 383Q1122 406 1147 434" stroke-width="1.4"/>
+    <path d="M909 282Q781 303 837 325Q888 342 984 350M839 284Q747 307 790 331M748 299Q619 350 839 391Q1000 417 1020 432M672 350Q682 395 899 424" stroke-width="1.8"/>
+    <path d="M887 359Q963 373 1086 385M1055 392L1117 399M1011 388L1036 390M847 375L884 380M784 364L818 374M697 385Q717 394 751 403M821 410L859 419"/>
+  </g>
+  <path fill="#e4bf78" d="M969 207Q1160 210 1164 235C1170 268 863 273 854 307Q848 317 925 327C1047 343 1274 327 1372 425H1354C1249 347 998 359 889 333C758 302 950 279 1060 259C1319 217 970 216 969 207Z"/>
+
+  <!-- Stands of trees and hill contours -->
+  <g fill="#416e61">
+    <use href="#poplar" transform="translate(866 216) scale(.52)"/>
+    <use href="#poplar" transform="translate(876 216) scale(.43)"/>
+    <use href="#poplar" transform="translate(887 215) scale(.64)"/>
+    <use href="#poplar" transform="translate(897 217) scale(.36)"/>
+    <use href="#poplar" transform="translate(1128 212) scale(.45)"/>
+    <use href="#poplar" transform="translate(1137 212) scale(.54)"/>
+    <use href="#poplar" transform="translate(1151 214) scale(.38)"/>
+  </g>
+  <path fill="#548678" d="M577 368C616 288 738 194 871 207C945 215 937 223 1039 227Q857 226 758 283L602 376Z"/>
+  <path fill="url(#engraving)" opacity=".61" d="M577 368C616 288 738 194 871 207C945 215 937 223 1039 227Q857 226 758 283L602 376Z"/>
+  <g fill="none" stroke="#bed1a5" stroke-width="1.5">
+    <path d="M562 383Q743 220 1046 232Q1057 232 1066 234M619 345Q785 244 992 238M734 291Q868 246 982 243M793 277L917 252"/>
+    <path d="M1000 205Q1064 201 1112 197M1056 207Q1084 206 1114 203M1159 199L1251 181M1162 206Q1247 192 1286 183M1167 219Q1306 194 1353 171"/>
+  </g>
+  <g fill="#244f50">
+    <use href="#poplar" transform="translate(665 319) scale(.94)"/>
+    <use href="#poplar" transform="translate(682 311) scale(1.25)"/>
+    <use href="#poplar" transform="translate(707 299) scale(.89)"/>
+    <use href="#poplar" transform="translate(719 294) scale(.58)"/>
+    <use href="#poplar" transform="translate(742 289) scale(.85)"/>
+  </g>
+  <path fill="#265858" d="M458 425C543 393 593 348 652 314C720 275 770 280 819 274C692 307 621 360 699 425Z"/>
+  <g fill="none" stroke="#bbcfaa" stroke-width="1.45">
+    <path d="M512 413Q643 329 725 312M559 393Q641 350 674 346M580 391Q650 360 675 361M610 389Q646 375 669 376M631 395L672 390"/>
+  </g>
+  <g fill="#214f50">
+    <use href="#poplar" transform="translate(1231 257) scale(.85)"/>
+    <use href="#poplar" transform="translate(1249 256) scale(1.16)"/>
+    <use href="#poplar" transform="translate(1270 253) scale(.74)"/>
+    <use href="#poplar" transform="translate(1335 220) scale(1.76)"/>
+    <use href="#poplar" transform="translate(1362 222) scale(1.4)"/>
+    <use href="#poplar" transform="translate(1385 219) scale(1.9)"/>
+  </g>
+  <path fill="#356c65" d="M1400 187C1328 197 1306 229 1230 243Q1148 258 1111 266Q962 278 891 296C965 294 1077 331 1162 344Q1290 367 1400 406Z"/>
+  <path fill="url(#engraving)" opacity=".45" d="M1400 187C1328 197 1306 229 1230 243Q1148 258 1111 266Q962 278 891 296C1057 275 1208 366 1400 394Z"/>
+  <path fill="#214f50" d="M1400 235Q1340 238 1246 266C1155 295 1035 290 956 296Q812 308 888 318C1017 339 1252 309 1400 407Z"/>
+  <g stroke="#86baa1" fill="none" stroke-linecap="round">
+    <path d="M881 310C990 285 1178 311 1326 259M968 303C1106 308 1295 300 1395 248M1058 311Q1268 317 1401 256M1107 316Q1295 320 1411 267M1168 321Q1312 324 1401 284M1223 326Q1308 335 1400 297M1288 333Q1355 333 1400 314" stroke-width="1.6"/>
+    <path d="M1196 266Q1136 277 1085 279M1123 282L1212 271M1255 262L1301 249M1292 246L1366 219"/>
+  </g>
+  <path fill="#153c46" d="M526 425Q598 356 677 345Q653 382 706 425ZM1175 342C1282 356 1357 330 1400 312V425H1373Q1319 369 1175 342Z"/>
+  <path fill="#d8ab54" d="M643 425Q641 408 607 385Q639 397 651 425M651 425Q639 395 655 367Q647 402 658 425M659 425Q658 400 680 386Q668 398 664 425M1331 425Q1341 389 1318 357Q1347 378 1337 425M1346 425Q1343 377 1379 353Q1351 382 1351 425M1357 425Q1366 395 1405 380Q1378 396 1368 425"/>
+</svg>
