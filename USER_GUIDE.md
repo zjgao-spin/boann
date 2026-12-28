@@ -33,9 +33,11 @@ The PDF copy goes into `02 Literature/Zotero/PDF`. The matching note starts in `
 
 Click an in-text citation such as **[12]** in a PDF opened through Boann. The reference appears in a card beside the page. Press **Esc** or click outside to dismiss it. Choose **Open page** only when you want to move to the bibliography.
 
+Click any part of **[3–5, 8]** to see entries 3, 4, 5 and 8 together. Boann also reads adjacent brackets and linked superscript lists. Each entry has its own page and copy controls when available. For more than five entries, use **Next** or **Previous** in the card. Your place in the PDF stays the same.
+
 **Copy reference** copies the entry when Boann can isolate its text. Check the original before citing it. When the entry boundary is unclear, Boann shows a scrollable view of the original page instead. The preview comes from the current PDF. It does not fetch the cited article.
 
-Boann recognizes common internal citation links. For a plain, selectable **[12]**, it also looks for a numbered bibliography in the final 16 pages. Scans, unusual numbering and grouped citations may not resolve. You can disable **Reference preview** in the reading settings to restore the standard behavior.
+Boann recognizes common internal citation links. For selectable bracketed numbers without links, it looks for a numbered bibliography in the final 16 pages. Scans, unusual numbering and groups larger than 100 entries may not resolve. You can disable **Reference preview** in the reading settings to restore the standard behavior.
 
 ## Try a highlight
 

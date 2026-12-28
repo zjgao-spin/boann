@@ -20,7 +20,7 @@ const sandbox = {
 }
 vm.runInNewContext(
   source +
-    '\nmodule.exports={Marks,citationKey,resolveReference,referencePoint,referenceItems,referenceEntry,ReferencePreview,bracketAt}',
+    '\nmodule.exports={Marks,citationKey,resolveReference,referencePoint,referenceItems,referenceEntry,ReferencePreview,printedCitation,referenceMembers}',
   sandbox,
 )
 const {
@@ -31,7 +31,8 @@ const {
   referenceItems,
   referenceEntry,
   ReferencePreview,
-  bracketAt,
+  printedCitation,
+  referenceMembers,
 } = sandbox.module.exports
 
 test('Citation fragments preserve PDF destination names and extract bibliography numbers', () => {
@@ -255,28 +256,237 @@ test('Click interception is restricted to unmodified reference links in a manage
   assert.equal(previews, 2)
 })
 
-test('A plain citation requires a click inside the printed brackets', () => {
-  const node = { nodeType: 3, nodeValue: 'A sample [12] next to [13].' }
-  const layer = { contains: (n) => n === node }
+function printed(parts, x, href, y = 25) {
+  let left = 0
+  const spans = parts.map((part) => {
+    const nodeValue = typeof part === 'string' ? part : part.text
+    if (typeof part === 'object') left = part.left
+    const firstChild = { nodeType: 3, nodeValue, left }
+    left += nodeValue.length * 10
+    return { firstChild }
+  })
+  const rect = (left, right) => ({
+    left,
+    right,
+    top: 20,
+    bottom: 32,
+    width: right - left,
+    height: 12,
+  })
   const doc = {
-    caretPositionFromPoint: () => ({ offsetNode: node, offset: 10 }),
+    createTreeWalker: () => ({ nextNode: () => spans.shift()?.firstChild }),
     createRange: () => ({
-      setStart() {},
-      setEnd() {},
-      getBoundingClientRect: () => ({
-        left: 100,
-        right: 122,
-        top: 20,
-        bottom: 32,
-      }),
+      setStart(node, offset) {
+        this.left = node.left + offset * 10
+      },
+      setEnd(node, offset) {
+        this.right = node.left + offset * 10
+      },
+      getBoundingClientRect() {
+        return rect(this.left, this.right)
+      },
     }),
   }
-  assert.equal(bracketAt(doc, { clientX: 108, clientY: 30 }, layer), 12)
-  assert.equal(bracketAt(doc, { clientX: 132, clientY: 30 }, layer), null)
-  assert.equal(
-    bracketAt(doc, { clientX: 108, clientY: 30 }, { contains: () => false }),
-    null,
+  const page = { querySelector: () => spans }
+  const link = href ? { getBoundingClientRect: () => rect(x - 2, x + 2) } : null
+  const numbers = printedCitation(
+    doc,
+    page,
+    { clientX: x, clientY: y },
+    link,
+    citationKey(href),
   )
+  return numbers && Array.from(numbers)
+}
+
+test('A plain citation requires a click inside the printed brackets', () => {
+  const text = ['A sample [12] next to [13].']
+  assert.deepEqual(printed(text, 108), [12])
+  assert.equal(printed(text, 132), null)
+  assert.equal(printed(text, 108, null, 8), null)
+  assert.deepEqual(printed(text, 235), [13])
+})
+
+test('A split text layer, the last digit, and the middle of a range open the full list', () => {
+  const parts = ['See [', '12', ', ', '14', '–', '16', '] and [17]']
+  for (const x of [45, 65, 85, 115, 125, 135])
+    assert.deepEqual(printed(parts, x), [12, 14, 15, 16])
+  assert.deepEqual(printed(parts, 115, '#bib-0016'), [12, 14, 15, 16])
+  assert.deepEqual(printed(parts, 115, '#anonymous'), [12, 14, 15, 16])
+  assert.equal(printed(parts, 155), null)
+})
+test('A publisher linking only one superscript can expose a whole group without treating measurements as citations', () => {
+  const parts = ['Results.', '3–5', ' Text.', '28,33,34']
+  assert.deepEqual(printed(parts, 105, '#article-bib-0003'), [3, 4, 5])
+  assert.deepEqual(printed(parts, 205, '#article-bib-0028'), [28, 33, 34])
+  assert.equal(printed(parts, 105), null)
+  assert.equal(printed(parts, 105, '#fig-0003'), null)
+  assert.equal(printed(parts, 105, '#article-bib-0006'), null)
+})
+test('Do not append a distant section heading to a range, even if PDF search splits a digit', () => {
+  const parts = ['Text.', '37–3', '9', { text: '2.1 Results', left: 400 }]
+  assert.deepEqual(printed(parts, 95, '#bib-0037'), [37, 38, 39])
+})
+test('Intermediate links preserve zero padding and never share a different entry’s annotation', () => {
+  const link = {}
+  const members = referenceMembers(
+    [8, 9, 10],
+    citationKey('#work-bib-0010'),
+    link,
+  )
+  assert.deepEqual(
+    Array.from(members, (m) => m.name),
+    ['work-bib-0008', 'work-bib-0009', 'work-bib-0010'],
+  )
+  assert.deepEqual(
+    Array.from(members, (m) => m.link),
+    [undefined, undefined, link],
+  )
+  assert.equal(
+    referenceMembers([1, 10], citationKey('#CR10'), link)[0].name,
+    'CR1',
+  )
+  for (const m of referenceMembers([8, 9], citationKey('#cite.Jones'), link)) {
+    assert.equal(m.link, undefined)
+    assert.equal(m.name, undefined)
+  }
+})
+
+test('Group members share one page read, isolate misses, and navigate only on an explicit click', async () => {
+  let reads = 0,
+    actions = []
+  const items = [1, 2, 3, 4].map((n) => ({
+    str: '[' + n + '] A sample reference entry ' + n + '.',
+    height: 10,
+    width: 150,
+    transform: [10, 0, 0, 10, 30, 700 - n * 30],
+  }))
+  const pdf = {
+    numPages: 1,
+    async getPage() {
+      reads++
+      return {
+        getViewport: () => ({
+          ...viewport,
+          convertToPdfPoint: (x, y) => [x, 800 - y],
+        }),
+        getTextContent: async () => ({ items }),
+      }
+    },
+  }
+  const file = {},
+    leaf = { view: { file, containerEl: { offsetWidth: 500 } } }
+  const preview = new ReferencePreview({
+    viewer: () => ({
+      pdfDocument: pdf,
+      scrollPageIntoView: (args) => actions.push(args),
+    }),
+  })
+  preview.place = () => {}
+  const group = {
+    pdf,
+    file,
+    leaf,
+    sourcePage: 1,
+    el: { remove() {} },
+    children: [],
+    pages: new Map(),
+  }
+  preview.active = group
+  const elem = () => ({
+    buttons: [],
+    empty() {},
+    setText(t) {
+      this.text = t
+    },
+    createEl(tag, opts) {
+      const btn = { ...opts, setAttribute() {} }
+      this.buttons.push(btn)
+      return btn
+    },
+  })
+  for (const number of [1, 99, 3]) {
+    group.children.push({
+      pdf,
+      file,
+      leaf,
+      sourcePage: 1,
+      number,
+      group,
+      pageLabel: elem(),
+      body: elem(),
+      footer: elem(),
+    })
+  }
+  await Promise.all(group.children.map((c) => preview.load(c)))
+  const [first, missing, third] = group.children
+  assert.equal(reads, 1)
+  assert.deepEqual(actions, [])
+  assert.equal(first.body.text, 'A sample reference entry 1.')
+  assert.match(missing.body.text, /No match/)
+  assert.equal(missing.footer.buttons.length, 0)
+  assert.equal(third.body.text, 'A sample reference entry 3.')
+  assert.deepEqual(
+    third.footer.buttons.map((b) => b.text),
+    ['Open page', 'Copy reference'],
+  )
+  third.footer.buttons[0].onclick()
+  assert.equal(actions.length, 1)
+  assert.equal(actions[0].destArray[3], 630)
+  assert.equal(preview.active, null)
+})
+
+test('Pagination retires old rows, cancels image previews and leaves the PDF in place', async () => {
+  const pdf = {},
+    file = {},
+    leaf = { view: { file, containerEl: { offsetWidth: 500 } } }
+  const preview = new ReferencePreview({ viewer: () => ({ pdfDocument: pdf }) })
+  const elem = () => ({
+    createEl: elem,
+    createSpan: elem,
+    createDiv: elem,
+    empty() {},
+    setText(text) {
+      this.text = text
+    },
+    remove() {},
+  })
+  const s = {
+    pdf,
+    leaf,
+    file,
+    el: elem(),
+    body: elem(),
+    footer: elem(),
+    members: referenceMembers([1, 2, 3, 4, 5, 6, 7], null, null),
+  }
+  preview.active = s
+  let cancelled = 0
+  preview.showEntry = (child) => {
+    child.task = {
+      cancel() {
+        cancelled++
+      },
+    }
+  }
+  await preview.showGroup(s, 0)
+  assert.equal(s.prev.disabled, true)
+  assert.equal(s.position.text, '1–5 of 7')
+  const first = s.children[0]
+  assert.equal(preview.current(first), true)
+  await s.next.onclick()
+  assert.equal(preview.current(first), false)
+  assert.equal(cancelled, 5)
+  assert.equal(s.next.disabled, true)
+  assert.equal(s.position.text, '6–7 of 7')
+  assert.deepEqual(
+    Array.from(s.children, (child) => child.number),
+    [6, 7],
+  )
+  await s.prev.onclick()
+  assert.equal(s.children.length, 5)
+  preview.close()
+  assert.equal(cancelled, 12)
 })
 
 test('Closing a pending preview or changing the PDF cancels further work and never scrolls the reader', async () => {

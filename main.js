@@ -141,7 +141,7 @@ class PaperSettings extends PluginSettingTab {
           },
           {
             name: 'Reference preview',
-            desc: 'Click a citation such as [12] to see its reference beside the text. Press Esc to close.',
+            desc: 'Click a citation such as [12] or [3–5, 8] to see the references beside the text. Press Esc to close.',
             aliases: ['citation', 'bibliography'],
             control: {
               type: 'toggle',
@@ -912,28 +912,155 @@ function referenceEntry(items, point, number, width) {
   return null
 }
 
-function bracketAt(doc, event, layer) {
-  const { clientX: x, clientY: y } = event
-  const pos = doc.caretPositionFromPoint?.(x, y)
-  const range = pos ? null : doc.caretRangeFromPoint?.(x, y)
-  const node = pos?.offsetNode || range?.startContainer
-  const offset = pos?.offset ?? range?.startOffset
-  if (node?.nodeType !== 3 || !layer.contains(node)) return null
-  for (const hit of node.nodeValue.matchAll(/[\[［]\s*(\d{1,4})\s*[\]］]/g)) {
-    if (offset < hit.index || offset > hit.index + hit[0].length) continue
-    const test = doc.createRange()
-    test.setStart(node, hit.index)
-    test.setEnd(node, hit.index + hit[0].length)
-    const box = test.getBoundingClientRect()
+// Normalize one character at a time so the offsets still refer to PDF.js
+// text nodes. Unbracketed numbers need a verified bibliography link.
+function citationGroups(text, bare = false) {
+  const normalized = text
+    .replace(/[⁰¹²³⁴⁵⁶⁷⁸⁹]/g, (c) => String('⁰¹²³⁴⁵⁶⁷⁸⁹'.indexOf(c)))
+    .replace(/[０-９]/g, (c) => String(c.charCodeAt(0) - 0xff10))
+    .replace(/［/g, '[')
+    .replace(/］/g, ']')
+    .replace(/[‐‑‒–—−⁻－]/g, '-')
+    .replace(/[;，；、]/g, ',')
+    .replace(/[\u200b\u2060]/g, ' ')
+  const list = '\\d{1,4}(?:\\s*[,-]\\s*\\d{1,4})*'
+  const bracket = '\\[\\s*' + list + '\\s*\\]'
+  const pattern = new RegExp(
+    bracket +
+      '(?:\\s*(?:[,-]\\s*)?' +
+      bracket +
+      ')*' +
+      (bare ? '|(?<!\\d)' + list + '(?!\\d)' : ''),
+    'g',
+  )
+  const result = []
+  for (const hit of normalized.matchAll(pattern)) {
+    const value = hit[0]
+      .replace(/\s/g, '')
+      .replace(/\]([,-]?)\[/g, (_, sep) => sep || ',')
+      .replace(/[[\]]/g, '')
+    const numbers = new Set()
+    for (const part of value.split(',')) {
+      const [a, b = a, extra] = part.split('-').map(Number)
+      if (!a || b < a || b - a >= 100 || extra != null) {
+        numbers.clear()
+        break
+      }
+      for (let n = a; n <= b; n++) numbers.add(n)
+      if (numbers.size > 100) break
+    }
+    if (numbers.size && numbers.size <= 100)
+      result.push({
+        index: hit.index,
+        end: hit.index + hit[0].length,
+        numbers: [...numbers],
+      })
+  }
+  return result
+}
+
+// A single link can cover an entire superscript like 3–5 but point only to
+// entry 3. Reassemble the printed text, including punctuation split across
+// spans, and test the actual glyph bounds rather than the whole line.
+function printedCitation(doc, page, event, link, key) {
+  const box = link?.getBoundingClientRect()
+  if (link && (!box.width || !box.height)) return null
+  const x = event.clientX,
+    y = event.clientY
+  const runs = []
+  let text = ''
+  const layer = page.querySelector('.textLayer')
+  if (!layer) return null
+  // PDF search highlights can split one span into nested text nodes.
+  const walker = doc.createTreeWalker(layer, 4 /* SHOW_TEXT */)
+  const digit = /[\d０-９⁰¹²³⁴⁵⁶⁷⁸⁹]/
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    if (!node.nodeValue) continue
+    // Reading order can put a section number immediately after the last
+    // superscript on a line. Keep consecutive digits together only when
+    // they touch on the page (e.g. a search result split inside "39").
+    const previous = runs.at(-1)?.node
     if (
-      x >= box.left - 1 &&
-      x <= box.right + 1 &&
-      y >= box.top - 1 &&
-      y <= box.bottom + 1
-    )
-      return Number(hit[1]) || null
+      previous &&
+      digit.test(previous.nodeValue.at(-1)) &&
+      digit.test(node.nodeValue[0])
+    ) {
+      const range = doc.createRange()
+      range.setStart(previous, previous.nodeValue.length - 1)
+      range.setEnd(previous, previous.nodeValue.length)
+      const before = range.getBoundingClientRect()
+      range.setStart(node, 0)
+      range.setEnd(node, 1)
+      const after = range.getBoundingClientRect()
+      const tolerance = Math.min(before.height, after.height) * 0.32
+      if (
+        Math.abs(before.top - after.top) > tolerance ||
+        Math.abs(before.right - after.left) > tolerance
+      )
+        text += '\ufffc'
+    }
+    runs.push({ node, start: text.length })
+    text += node.nodeValue
+  }
+  let i = 0
+  for (const hit of citationGroups(text, !!key)) {
+    if (key?.number && !hit.numbers.includes(key.number)) continue
+    const bare = !/[\[［]/.test(text[hit.index])
+    if (bare && hit.numbers.length === 1) continue
+    while (runs[i + 1]?.start <= hit.index) i++
+    let overlaps = false,
+      previous
+    for (let j = i; j < runs.length && runs[j].start < hit.end; j++) {
+      const { node, start } = runs[j]
+      const range = doc.createRange()
+      range.setStart(node, Math.max(0, hit.index - start))
+      range.setEnd(node, Math.min(node.nodeValue.length, hit.end - start))
+      const r = range.getBoundingClientRect()
+      if (!r.width || !r.height) continue
+      // Never join unbracketed numbers across columns or unrelated lines.
+      if (
+        bare &&
+        previous &&
+        (Math.abs(r.top - previous.top) > r.height * 0.75 ||
+          Math.abs(r.left - previous.right) > r.height * 1.5)
+      ) {
+        overlaps = false
+        break
+      }
+      previous = r
+      overlaps ||= box
+        ? r.left < box.right &&
+          r.right > box.left &&
+          r.top < box.bottom &&
+          r.bottom > box.top
+        : x >= r.left - 1 &&
+          x <= r.right + 1 &&
+          y >= r.top - 1 &&
+          y <= r.bottom + 1
+    }
+    if (overlaps) return hit.numbers
   }
   return null
+}
+
+function referenceMembers(numbers, key, link) {
+  return numbers.map((number) => {
+    // An anonymous link may cover the last digit or the whole group. Only
+    // reuse it if there is exactly one candidate.
+    if (key?.number ? number === key.number : numbers.length === 1)
+      return { number, link, name: key?.name }
+    // Try the publisher's own destination convention for intermediate
+    // entries. Never reuse the first link's annotation for another number.
+    const name = key?.number
+      ? key.name.replace(/\d+$/, (digits) =>
+          String(number).padStart(
+            digits.startsWith('0') ? digits.length : 1,
+            '0',
+          ),
+        )
+      : undefined
+    return { number, name }
+  })
 }
 
 class ReferencePreview {
@@ -965,6 +1092,7 @@ class ReferencePreview {
     if (!active) return
     this.active = null
     active.task?.cancel()
+    for (const child of active.children || []) child.task?.cancel()
     active.el.remove()
   }
   check() {
@@ -973,7 +1101,8 @@ class ReferencePreview {
   }
   current(s) {
     return (
-      this.active === s &&
+      this.active === (s.group || s) &&
+      (!s.group || s.group.children.includes(s)) &&
       !this.marks.dead &&
       s.leaf.view.file === s.file &&
       !!s.leaf.view.containerEl.offsetWidth &&
@@ -1012,10 +1141,9 @@ class ReferencePreview {
     const href = link?.getAttribute('href')
     if (link && !href?.startsWith('#')) return
     const key = citationKey(href)
-    const explicit = link && !key && this.linkNumber(link, page)
-    const number =
-      key?.number || explicit || (text && bracketAt(doc, event, text))
-    if (!key && !number) return
+    const numbers = printedCitation(doc, page, event, link, key)
+    if (!key && !numbers) return
+    const members = referenceMembers(numbers || [key.number], key, link)
     event.preventDefault()
     event.stopImmediatePropagation()
     this.show({
@@ -1023,41 +1151,15 @@ class ReferencePreview {
       leaf,
       pdf,
       file: leaf.view.file,
-      link,
-      number,
-      name: key?.name,
+      ...members[0],
+      members,
       sourcePage: Number(page.dataset.pageNumber),
       x: event.clientX,
       y: event.clientY,
     })
   }
-  // Some publishers use arbitrary link IDs or an explicit PDF destination.
-  // Confirm the printed [n] overlaps that link before intercepting it.
-  linkNumber(link, page) {
-    const box = link.getBoundingClientRect()
-    if (!box.width || !box.height) return null
-    for (const span of page.querySelectorAll('.textLayer span')) {
-      const node = span.firstChild
-      if (node?.nodeType !== 3 || !node.nodeValue.includes('[')) continue
-      const line = span.getBoundingClientRect()
-      if (line.bottom < box.top || line.top > box.bottom) continue
-      for (const match of node.nodeValue.matchAll(/\[\s*(\d{1,4})\s*\]/g)) {
-        const range = link.ownerDocument.createRange()
-        range.setStart(node, match.index)
-        range.setEnd(node, match.index + match[0].length)
-        const r = range.getBoundingClientRect()
-        if (
-          r.left < box.right &&
-          r.right > box.left &&
-          r.top < box.bottom &&
-          r.bottom > box.top
-        )
-          return Number(match[1])
-      }
-    }
-    return null
-  }
   place(s) {
+    if (s.group) s = s.group
     const { innerWidth: w, innerHeight: h } = s.doc.defaultView
     const pane = s.leaf.view.containerEl.getBoundingClientRect()
     const width = s.el.offsetWidth,
@@ -1088,6 +1190,61 @@ class ReferencePreview {
     })
     require('obsidian').setIcon(close, 'x')
     close.onclick = () => this.close()
+    if (s.members?.length > 1) {
+      s.label.setText('References')
+      s.pageLabel.setText(String(s.members.length))
+      s.pages = new Map()
+      s.body = el.createDiv({
+        cls: 'boann-ref-list',
+        attr: { role: 'list', tabindex: '0', 'aria-label': 'Cited references' },
+      })
+      s.footer = el.createDiv('boann-ref-footer')
+      return this.showGroup(s, 0)
+    }
+    return this.showEntry(s, el)
+  }
+  showGroup(s, start) {
+    if (!this.current(s)) return
+    for (const child of s.children || []) child.task?.cancel()
+    s.children = []
+    s.body.empty()
+    s.body.scrollTop = 0
+    const size = 5,
+      total = s.members.length
+    const members = s.members.slice(start, start + size)
+    if (total > size) {
+      if (!s.prev) {
+        s.prev = s.footer.createEl('button', { text: 'Previous' })
+        s.position = s.footer.createSpan({ attr: { 'aria-live': 'polite' } })
+        s.next = s.footer.createEl('button', { text: 'Next' })
+      }
+      s.position.setText(
+        start + 1 + '–' + (start + members.length) + ' of ' + total,
+      )
+      s.prev.disabled = start === 0
+      s.next.disabled = start + size >= total
+      s.prev.onclick = () => this.showGroup(s, start - size)
+      s.next.onclick = () => this.showGroup(s, start + size)
+    }
+    return Promise.all(
+      members.map((member) => {
+        const { doc, leaf, file, pdf, sourcePage } = s
+        const child = { doc, leaf, file, pdf, sourcePage, ...member, group: s }
+        s.children.push(child)
+        const row = s.body.createDiv({
+          cls: 'boann-ref-row',
+          attr: { role: 'listitem' },
+        })
+        const line = row.createDiv('boann-ref-meta')
+        child.label = line.createEl('strong', {
+          text: '[' + member.number + ']',
+        })
+        child.pageLabel = line.createSpan()
+        return this.showEntry(child, row)
+      }),
+    )
+  }
+  showEntry(s, el) {
     s.body = el.createDiv({
       cls: 'boann-ref-body',
       attr: { 'aria-live': 'polite' },
@@ -1120,8 +1277,22 @@ class ReferencePreview {
     )
     return hit ? resolveReference(s.pdf, hit.dest) : null
   }
+  async readPage(s, page) {
+    const target = await s.pdf.getPage(page)
+    if (!this.current(s)) return
+    const vp = target.getViewport({ scale: 1 })
+    const content = vp.rotation
+      ? null
+      : await target.getTextContent().catch(() => null)
+    return {
+      target,
+      vp,
+      items: content ? referenceItems(vp, content.items) : [],
+    }
+  }
   async load(s) {
-    const resolved = s.link ? await this.linked(s).catch(() => null) : null
+    const resolved =
+      s.link || s.name ? await this.linked(s).catch(() => null) : null
     if (!this.current(s)) return
     const last = s.pdf.numPages
     // Only look at the final 16 pages on a plain-number click. No indexing
@@ -1129,30 +1300,30 @@ class ReferencePreview {
     const first = resolved?.page || last
     const stop = resolved?.page || Math.max(1, s.sourcePage, last - 15)
     for (let page = first; page >= stop && this.current(s); page--) {
-      const target = await s.pdf.getPage(page)
-      if (!this.current(s)) return
-      const vp = target.getViewport({ scale: 1 })
-      const point = referencePoint(vp, resolved?.dest)
-      let entry
-      if (!vp.rotation && (s.number || point)) {
-        const content = await target.getTextContent().catch(() => null)
-        if (!this.current(s)) return
-        if (content)
-          entry = referenceEntry(
-            referenceItems(vp, content.items),
-            point,
-            s.number,
-            vp.width,
-          )
+      // Share in-flight page reads within this card, including range members.
+      const cache = s.group?.pages
+      let pending = cache?.get(page)
+      if (!pending) {
+        pending = this.readPage(s.group || s, page)
+        cache?.set(page, pending)
       }
+      const data = await pending
+      if (!this.current(s) || !data) return
+      const { target, vp, items } = data
+      const point = referencePoint(vp, resolved?.dest)
+      const entry =
+        (s.number || point) && referenceEntry(items, point, s.number, vp.width)
       if (!resolved && !entry) continue
       s.pageLabel.setText('p. ' + page)
-      if (entry?.number) s.label.setText('Reference ' + entry.number)
+      if (entry?.number && !s.group)
+        s.label.setText('Reference ' + entry.number)
       s.body.empty()
       const go = s.footer.createEl('button', {
         text: 'Open page',
         cls: 'boann-ref-go',
       })
+      if (s.group)
+        go.setAttribute('aria-label', 'Open page for reference ' + s.number)
       go.onclick = () => {
         if (!this.current(s)) return this.close()
         this.close()
@@ -1176,6 +1347,8 @@ class ReferencePreview {
       if (entry?.text) {
         s.body.setText(entry.text)
         const copy = s.footer.createEl('button', { text: 'Copy reference' })
+        if (s.group)
+          copy.setAttribute('aria-label', 'Copy reference ' + s.number)
         copy.onclick = async () => {
           try {
             await s.doc.defaultView.navigator.clipboard.writeText(entry.text)
@@ -1192,7 +1365,9 @@ class ReferencePreview {
     }
     if (this.current(s)) {
       s.body.setText(
-        'No matching reference found in the last 16 pages. Check the bibliography or use the original link with preview off.',
+        s.group
+          ? 'No match in the last 16 pages.'
+          : 'No matching reference found in the last 16 pages. Check the bibliography or use the original link with preview off.',
       )
       this.place(s)
     }
