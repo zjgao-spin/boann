@@ -15,6 +15,8 @@ class PaperPicker extends SuggestModal {
     super(plugin.app)
     this.plugin = plugin
     this.files = files
+    this.emptyStateText =
+      'No match. Try a shorter filename or attachment title.'
     this.setPlaceholder('Find a PDF by file name or attachment title…')
     this.setInstructions([
       { command: 'Enter', purpose: 'Copy into vault & open' },
@@ -26,7 +28,9 @@ class PaperPicker extends SuggestModal {
     return this.files
       .filter((a) =>
         words.every((w) =>
-          (attachmentName(a) + ' ' + a.title + ' ' + a.key)
+          [attachmentName(a), a.title, a.key]
+            .filter(Boolean)
+            .join(' ')
             .toLowerCase()
             .includes(w),
         ),
@@ -45,7 +49,15 @@ class PaperPicker extends SuggestModal {
     const p = this.plugin
     p.queue = p.queue
       .then(() => (a.saved ? p.show(a.saved) : p.importPDF(a)))
-      .catch((e) => new Notice(e.message, 7000))
+      .catch(
+        (e) =>
+          new Notice(
+            e.code
+              ? 'Could not open this file. Check that it is downloaded and the vault is writable.'
+              : e.message,
+            7000,
+          ),
+      )
   }
 }
 
@@ -53,6 +65,11 @@ module.exports = class ReadingDesk extends Plugin {
   onload() {
     this.queue = Promise.resolve()
     this.marks = new Marks(this)
+    this.addCommand({
+      id: 'quick-start',
+      name: 'Quick start',
+      callback: () => this.guide(),
+    })
     if (
       this.app.viewRegistry?.getTypeByExtension &&
       !this.app.viewRegistry.getTypeByExtension('pdf')
@@ -124,19 +141,78 @@ module.exports = class ReadingDesk extends Plugin {
   }
   resume() {
     const files = this.saved()
-    if (!files.length)
-      return new Notice(
-        'Choose Open paper from Zotero to add your first paper.',
-      )
+    if (!files.length) return this.guide()
     const modal = new PaperPicker(this, files)
     modal.setPlaceholder('Continue reading a saved PDF…')
     modal.setInstructions([{ command: 'Enter', purpose: 'Open PDF and note' }])
     modal.open()
   }
+  guide(reason = 'start') {
+    const dialog = new Modal(this.app)
+    const empty = reason === 'empty',
+      offline = reason === 'offline'
+    dialog.setTitle(
+      empty
+        ? 'No PDF attachments yet'
+        : offline
+          ? 'Connect to Zotero'
+          : 'Quick start',
+    )
+    dialog.modalEl.addClass('flp-guide')
+    const el = dialog.contentEl
+    const step = (title, body) => {
+      const row = el.createDiv('flp-step')
+      row.createEl('strong', { text: title })
+      row.createDiv({ text: body })
+    }
+    if (empty)
+      step(
+        'Zotero is connected',
+        'Add a PDF to My Library in Zotero and make sure it is downloaded. Group libraries are not supported.',
+      )
+    else
+      step(
+        '1. Connect your library',
+        'Open Zotero Desktop. In Settings → Advanced, enable the local API. Keep Zotero open while importing.',
+      )
+    if (!empty) {
+      step(
+        '2. Choose a PDF',
+        'Search by filename or attachment title. Only the selected PDF is copied into 02 Literature/Zotero/PDF.',
+      )
+      step(
+        '3. Read and annotate',
+        'Select text on one page. Choose a color or Note. Click the card in your note to return to the passage.',
+      )
+    }
+    el.createDiv({
+      cls: 'flp-detail',
+      text: 'Zotero is read-only. Your PDF copy, notes and highlights remain in this vault.',
+    })
+    const buttons = el.createDiv('flp-actions')
+    const action = (label, run, cls = '') => {
+      const b = buttons.createEl('button', { cls, text: label })
+      b.onclick = () => {
+        dialog.close()
+        run()
+      }
+    }
+    if (this.saved().length) action('Continue reading', () => this.resume())
+    action(
+      reason === 'start' ? 'Open paper from Zotero' : 'Try again',
+      () => this.pick(),
+      'mod-cta',
+    )
+    dialog.open()
+  }
   async pick() {
+    if (this.choosing) return
+    this.choosing = true
+    const notice = new Notice('Loading PDFs from Zotero…', 0)
     try {
       const files = await this.marks.library()
-      if (!files.length) throw Error('No PDF attachments found in My Library.')
+      if (this.marks.dead) return
+      if (!files.length) return this.guide('empty')
       const saved = new Set(this.saved().map((x) => x.saved))
       new PaperPicker(
         this,
@@ -144,13 +220,11 @@ module.exports = class ReadingDesk extends Plugin {
           saved.has(paperID(a.key)) ? { ...a, saved: paperID(a.key) } : a,
         ),
       ).open()
-    } catch (e) {
-      new Notice(
-        'Open Zotero and enable the local API in Settings → Advanced. ' +
-          e.message,
-        7000,
-      )
-      if (this.saved().length) this.resume()
+    } catch {
+      if (!this.marks.dead) this.guide('offline')
+    } finally {
+      this.choosing = false
+      notice.hide()
     }
   }
   async importPDF(a) {
@@ -169,10 +243,15 @@ module.exports = class ReadingDesk extends Plugin {
       folder + '/PDF/' + full.slice(0, 105).trimEnd() + ' - ' + id + '.pdf'
     if (!v.getAbstractFileByPath(dest)) {
       const fs = require('fs').promises
-      const stat = await fs.stat(path)
+      const unavailable = () => {
+        throw Error(
+          'This PDF is unavailable. Download it in Zotero or check the linked file, then try again.',
+        )
+      }
+      const stat = await fs.stat(path).catch(unavailable)
       if (!stat.isFile() || stat.size > 512 * 1024 * 1024)
         throw Error('Choose a local PDF under 512 MB.')
-      const data = await fs.readFile(path)
+      const data = await fs.readFile(path).catch(unavailable)
       if (!data.subarray(0, 1024).includes(Buffer.from('%PDF-')))
         throw Error('The attachment is not a PDF.')
       for (const dir of ['02 Literature', folder, folder + '/PDF'])
@@ -730,6 +809,7 @@ class Marks {
   async resolvePDF(a) {
     if (!/^[A-Z0-9]{8}$/.test(a.key)) throw Error('Invalid attachment key.')
     const raw = await getLocal('/' + a.key + '/file/view/url', true)
+    if (!raw.trim()) throw Error('Download this PDF in Zotero first.')
     const url = new URL(raw.trim())
     if (url.protocol !== 'file:' || url.host) throw Error('Select a local PDF.')
     const path = require('url').fileURLToPath(url)
@@ -806,7 +886,10 @@ class Marks {
   async pull(l, manual = false) {
     const pdf = l.view.file,
       id = pdf.basename.slice(-12)
-    if (this.pending.has(id)) return
+    if (this.pending.has(id)) {
+      if (manual) new Notice('Already checking this paper for annotations.')
+      return
+    }
     this.pending.set(id, true)
     try {
       const rows = await this.fetch(id)
@@ -972,6 +1055,13 @@ class Marks {
           s.slice(block.start + block.text.length)
         all[all.indexOf(old)] = m
       } else {
+        // Rebuild a missing Zotero coordinate record without touching the Markdown.
+        if (!old && block && !m.id.startsWith('local-')) {
+          if (all.some((x) => this.family(x) === this.family(m) && x.hidden))
+            m.hidden = true
+          all.push(m)
+          continue
+        }
         if (old || block || s.includes('%%zs {"id":"' + m.id + '"')) continue
         if (m.id.startsWith('local-')) {
           const prior = all.find(
@@ -995,7 +1085,13 @@ class Marks {
       }
       count++
     }
-    if (!count) return 0
+    if (!count) {
+      if (all.length !== prev.length) {
+        await this.store(pdf, all)
+        await this.refresh(pdf)
+      }
+      return 0
+    }
     if (before.includes('\r\n')) s = s.replace(/\n/g, '\r\n')
     await this.store(pdf, all)
     const conflict = () => {
@@ -1416,6 +1512,8 @@ class Marks {
     const tabs = el.createDiv('zs-tabs')
     const active = tabs.createEl('button'),
       hidden = tabs.createEl('button')
+    const warning = el.createDiv('flp-detail')
+    warning.hidden = true
     const list = el.createDiv('zs-list')
     let removed = false,
       rows = [],
@@ -1477,7 +1575,7 @@ class Marks {
           this.toggle(pdf, m),
         )
       }
-      if (!list.children.length)
+      if (!list.children.length && (warning.hidden || rows.length))
         list.createEl('p', {
           cls: 'zs-empty',
           text:
@@ -1496,11 +1594,19 @@ class Marks {
         const s =
           this.editor(note)?.getValue() ?? (await this.app.vault.read(note))
         const latest = new Map()
-        for (const m of await this.records(pdf)) {
+        const records = await this.records(pdf)
+        for (const m of records) {
           const b = this.block(s, m)
           if (b) latest.set(this.family(m), { m, live: this.previewText(b) })
         }
         if (seq !== version) return
+        const known = new Set(records.map((x) => this.token(x)))
+        warning.hidden = ![
+          ...s.matchAll(/^> \[!zs-[a-z]+\|([0-9a-f]{12})\]/gm),
+        ].some((x) => !known.has(x[1]))
+        warning.textContent = warning.hidden
+          ? ''
+          : 'Some highlights are missing location data. Run Sync annotations for Zotero excerpts. For local highlights, restore the annotations folder from backup.'
         rows = [...latest.values()].sort((a, b) => this.compare(a.m, b.m))
         draw()
       } catch (e) {

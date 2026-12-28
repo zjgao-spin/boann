@@ -1,6 +1,6 @@
 # Optional Windows launcher
 
-Use this only if you want Zotero double-clicks to open a vault copy. The normal plugin does not need a launcher. Use the picker instead for cross-device reading.
+Use this only if you want Zotero double-clicks to open a vault copy. The normal plugin does not need a launcher. Use one opening method per paper to avoid duplicate copies.
 
 1. Put Reader.cs in a local folder outside your vault. Open PowerShell in that folder.
 2. Compile the source with the Windows .NET Framework compiler.

@@ -15,7 +15,9 @@ const sandbox = {
           Plugin: class {},
           Modal: class {},
           SuggestModal: class {},
-          Notice: class {},
+          Notice: class {
+            hide() {}
+          },
         }
       : require(id),
 }
@@ -360,4 +362,44 @@ test('Slight zoom changes do not duplicate the same passage', async () => {
     /Already highlighted/,
   )
   assert.equal((await m.records(pdf)).length, 1)
+})
+
+test('A missing Zotero coordinate record can be restored without changing user edits', async () => {
+  const { m, read, change } = mock()
+  const imported = { ...a, id: 'ABCDEFGH-ABC123' }
+  await m.append(pdf, [imported])
+  change(read().replace('First line', 'Revised by hand'))
+  const original = read()
+  await m.store(pdf, [])
+  assert.equal(await m.append(pdf, [imported]), 0)
+  assert.equal(read(), original)
+  assert.equal((await m.records(pdf))[0].id, imported.id)
+})
+test('Picker clears its loading state and distinguishes an offline library from an empty one', async () => {
+  const p = Object.create(Desk.prototype)
+  const phases = []
+  p.guide = (reason) => phases.push(reason)
+  p.marks = { library: async () => [] }
+  await p.pick()
+  assert.equal(p.choosing, false)
+  p.marks.library = async () => {
+    throw Error('offline')
+  }
+  await p.pick()
+  assert.deepEqual(phases, ['empty', 'offline'])
+  assert.equal(p.choosing, false)
+})
+test('Missing local attachment prompts a download without disclosing the file location', async () => {
+  const p = Object.create(Desk.prototype)
+  p.marks = {
+    resolvePDF: async () => '/unavailable/fictional-file-not-present.pdf',
+  }
+  p.saved = () => []
+  p.app = { vault: { getAbstractFileByPath: () => null } }
+  await assert.rejects(
+    p.importPDF({ key: 'ABCDEFGH', filename: 'example.pdf' }),
+    (err) =>
+      err.message.includes('Download it in Zotero') &&
+      !err.message.includes('fictional-file'),
+  )
 })

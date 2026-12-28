@@ -4,11 +4,15 @@ Read a Zotero PDF beside its Markdown note. Select text for a highlight, add you
 
 **Desktop · Zotero personal library · Read-only import**
 
+[User guide](./USER_GUIDE.md) · [Download](https://github.com/zjgao-spin/foliolark-papers/releases/latest) · [Report a problem](https://github.com/zjgao-spin/foliolark-papers/issues)
+
+New here? Open the command palette with **Ctrl+P** or **Cmd+P** and choose **FolioLark Papers: Quick start**.
+
 ![Double-click a Zotero attachment on Windows to open a PDF and reading note side by side in Obsidian.](./images/open.png)
 
 **From Zotero on Windows** · Set up the [optional PDF launcher](./windows/README.md) once, then double-click an attachment in Zotero.
 
-**From Obsidian** · Choose **FolioLark Papers: Open paper from Zotero** in the command palette. This route needs no launcher.
+**From Obsidian** · Choose **FolioLark Papers: Open paper from Zotero** in the command palette. This route needs no launcher. Pick one opening method per paper to avoid duplicate copies.
 
 *Illustrations use a fictional study. No personal library, account or screenshot is shown.*
 
@@ -56,11 +60,11 @@ Use Obsidian Desktop 1.13 or newer. Download the desktop ZIP from [GitHub Releas
 
 The [optional Windows helper](./windows/README.md) in the source repository opens PDFs from Zotero by double-click. The plugin works without it. The helper is installed manually.
 
-## Privacy and moving devices
+## Privacy and backups
 
 There is no plugin account, payment, analytics or cloud backend. Network requests are read-only GET requests to Zotero Desktop on 127.0.0.1 port 23119 using system curl. The plugin reads personal-library attachment metadata, requests file locations, reads selected PDF files outside the vault to copy them, and imports annotations. It does not request API credentials or contact an AI service. Your own vault sync provider may upload the resulting files.
 
-For your other desktop, sync the vault, PDFs and .obsidian/plugins/foliolark-papers/annotations/ folder. The latter contains excerpts, comments and PDF coordinates. Back it up before uninstalling. Use the same Zotero personal library. The in-app picker uses the Zotero attachment key across devices. The optional Windows helper uses local paths, so mixing the two entry points can produce separate copies. Avoid simultaneous changes on two devices. There is no automatic conflict resolution.
+Before updating or uninstalling, back up your PDFs, notes and the `.obsidian/plugins/foliolark-papers/annotations/` folder. This folder contains excerpts, comments and page coordinates. Keep the folder private. If location data goes missing, **Sync annotations** can rebuild matching Zotero entries. Restore local entries from a backup.
 
 ## Limits and troubleshooting
 
@@ -69,6 +73,17 @@ For your other desktop, sync the vault, PDFs and .obsidian/plugins/foliolark-pap
 - If the picker is empty, check that Zotero is open and PDF files are available locally. Linked folders on network shares are unsupported.
 - Highlight overlays use internal PDF viewer APIs that can change between Obsidian releases. Markdown notes remain readable without the plugin.
 - If reporting a bug, include app versions, platform and steps using a public sample PDF. Do not upload your library or private notes.
+
+## Download history
+
+![Cumulative GitHub release file downloads](./images/downloads.svg)
+
+[Daily snapshots](./stats/downloads.csv) · Public GitHub release counters, recorded in UTC. The plugin file and desktop ZIP are counted separately. Repeat downloads, updates and automated checks are included. These numbers cannot identify people or measure active users.
+
+## Contributors
+
+- [zjgao-spin](https://github.com/zjgao-spin) maintains FolioLark Papers and directs the product.
+- OpenAI Codex assisted with plugin development, testing, documentation and release preparation.
 
 ## Development
 

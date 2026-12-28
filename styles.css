@@ -387,3 +387,34 @@
   color: var(--text-accent);
   text-decoration: underline;
 }
+
+.modal.flp-guide {
+  width: min(465px, 93vw);
+  padding: 24px;
+}
+.flp-guide .flp-step {
+  margin: 0 0 17px;
+  line-height: 1.5;
+}
+.flp-step > div,
+.flp-detail {
+  font-size: var(--font-ui-small);
+  color: var(--text-muted);
+  line-height: 1.5;
+}
+.flp-step > div {
+  margin-top: 4px;
+}
+.flp-detail:not([hidden]) {
+  background: var(--background-secondary);
+  padding: 12px 14px;
+  border-radius: 8px;
+  margin: 10px 0;
+}
+.flp-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 12px;
+}
