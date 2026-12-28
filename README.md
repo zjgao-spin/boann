@@ -4,7 +4,11 @@ Read a Zotero PDF beside its Markdown note. Select text for a highlight, add you
 
 **Desktop · Zotero personal library · Read-only import**
 
-![An illustrated example. A research question sits next to a passage highlighted on page four of a fictional paper about birdsong.](./images/passage.png)
+![Double-click a Zotero attachment on Windows to open a PDF and reading note side by side in Obsidian.](./images/open.png)
+
+**From Zotero on Windows** · Set up the [optional PDF launcher](./windows/README.md) once, then double-click an attachment in Zotero.
+
+**From Obsidian** · Choose **FolioLark Papers: Open paper from Zotero** in the command palette. This route needs no launcher.
 
 *Illustrations use a fictional study. No personal library, account or screenshot is shown.*
 
@@ -15,6 +19,8 @@ Read a Zotero PDF beside its Markdown note. Select text for a highlight, add you
 3. Select a PDF. Its local copy opens beside a note with sections for a summary, research notes and highlights.
 4. Select text on one page. Hover over the colors to preview categories, or choose **Note** and press Ctrl+Enter (Cmd+Enter on macOS) to save.
 5. Choose **Browse highlights** to search excerpts or filter by category. Pick a result to return to the passage.
+
+![An illustrated example. A research question sits next to a passage highlighted on page four of a fictional paper about birdsong.](./images/passage.png)
 
 **Jump back to the source.** In Live Preview or Reading view, click the rendered highlight card or its page number. The matching PDF opens alongside the note or comes forward in its existing window. A short pulse marks the passage, even on the current page. If coordinates are missing, the link returns to the page. Modifier-clicks keep their normal behavior.
 
@@ -66,6 +72,6 @@ For your other desktop, sync the vault, PDFs and .obsidian/plugins/foliolark-pap
 
 ## Development
 
-The unbundled main.js is the runtime source. There is no build step or package installation. Run 'node --test' with Node.js 20 or later. Tests use synthetic data by default. The cover was generated with AI. The two diagrams were drawn from scratch with fictional content.
+The unbundled main.js is the runtime source. There is no build step or package installation. Run 'node --test' with Node.js 20 or later. Tests use synthetic data by default. The cover was generated with AI. The three diagrams were drawn from scratch with fictional content.
 
 License: MIT. Independent community project. Unaffiliated with Obsidian or Zotero.
