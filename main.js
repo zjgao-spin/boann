@@ -53,7 +53,10 @@ module.exports = class ReadingDesk extends Plugin {
   onload() {
     this.queue = Promise.resolve()
     this.marks = new Marks(this)
-    if (this.app.viewRegistry?.getTypeByExtension?.('pdf') === null)
+    if (
+      this.app.viewRegistry?.getTypeByExtension &&
+      !this.app.viewRegistry.getTypeByExtension('pdf')
+    )
       this.registerExtensions(['pdf'], 'pdf')
     this.addCommand({
       id: 'open-paper',
@@ -63,13 +66,7 @@ module.exports = class ReadingDesk extends Plugin {
     this.addRibbonIcon('library', 'Open paper from Zotero', () => this.pick())
     const cite = () => {
       const w = this.app.workspace
-      const pdf = w
-        .getLeavesOfType('pdf')
-        .find(
-          (l) =>
-            l.view.file?.parent.path === folder + '/PDF' &&
-            l.view.containerEl.offsetWidth,
-        )
+      const pdf = this.marks.contextLeaf()
       const note =
         pdf &&
         w
@@ -172,6 +169,9 @@ module.exports = class ReadingDesk extends Plugin {
       folder + '/PDF/' + full.slice(0, 105).trimEnd() + ' - ' + id + '.pdf'
     if (!v.getAbstractFileByPath(dest)) {
       const fs = require('fs').promises
+      const stat = await fs.stat(path)
+      if (!stat.isFile() || stat.size > 512 * 1024 * 1024)
+        throw Error('Choose a local PDF under 512 MB.')
       const data = await fs.readFile(path)
       if (!data.subarray(0, 1024).includes(Buffer.from('%PDF-')))
         throw Error('The attachment is not a PDF.')
@@ -328,59 +328,137 @@ function swatches(parent, select, current) {
   })
 }
 class Comment extends Modal {
-  constructor(app, a, save) {
+  constructor(app, a, save, actions) {
     super(app)
     this.a = a
     this.save = save
+    this.actions = actions
   }
   onOpen() {
+    const m = this.a,
+      actions = this.actions
+    const imported = actions && !actions.local
+    const editable = !actions || actions.editable
     this.modalEl.addClass('zs-note')
-    this.setTitle(this.a.editing ? 'Edit highlight' : 'Note')
-    this.titleEl.createSpan({ text: 'p. ' + this.a.page })
-    const el = this.contentEl
-    const quote = el.createDiv({ cls: 'zs-excerpt', text: this.a.text })
-    quote.style.borderColor = this.a.color
-    const area = el.createEl('textarea', {
-      placeholder: 'Add a note…',
-      attr: { 'aria-label': 'Note' },
-    })
-    area.value = this.a.comment || ''
-    const caption = el.createDiv({
-      cls: 'zs-caption',
-      text: names[palette.indexOf(this.a.color)],
-    })
-    const foot = el.createDiv('zs-foot')
-    swatches(
-      foot,
-      (c) => {
-        caption.textContent = names[palette.indexOf(c)]
-        this.a.color = c
-        quote.style.borderColor = c
-      },
-      this.a.color,
+    this.setTitle(
+      imported ? 'Zotero highlight' : m.editing ? 'Edit highlight' : 'Note',
     )
-    const ok = foot.createEl('button', {
-      cls: 'zs-save',
-      text: 'Save',
-      attr: { title: 'Ctrl + Enter' },
+    this.titleEl.createSpan({ text: 'p. ' + m.page })
+    const el = this.contentEl
+    const quote = el.createDiv({
+      cls: 'zs-excerpt',
+      text: editable ? m.text : actions.live || m.text || 'Page annotation',
     })
-    ok.onclick = async () => {
-      ok.disabled = true
+    quote.style.borderColor = m.hidden ? 'var(--text-faint)' : m.color
+    let busy = false
+    const run = async (fn) => {
+      if (busy) return
+      busy = true
       try {
-        await this.save({ ...this.a, comment: area.value.trim() })
+        await fn()
         this.close()
       } catch (e) {
-        ok.disabled = false
         new Notice(e.message)
+        busy = false
       }
     }
-    area.onkeydown = (e) => {
-      if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && !e.isComposing) {
-        e.preventDefault()
-        ok.click()
+    let dirty = false
+    const update = () => {
+      for (const b of el.querySelectorAll('.zs-action button'))
+        b.disabled = dirty
+      const hint = el.querySelector('.zs-hint-text')
+      if (hint)
+        hint.textContent = dirty
+          ? 'Save your changes first.'
+          : 'The excerpt and your notes will stay in Markdown.'
+    }
+    if (editable) {
+      const initialColor = m.color
+      const area = el.createEl('textarea', {
+        placeholder: 'Add a note…',
+        attr: { 'aria-label': 'Note' },
+      })
+      area.value = m.comment || ''
+      const check = () => {
+        dirty = area.value !== (m.comment || '') || m.color !== initialColor
+        update()
+      }
+      area.oninput = check
+      const label = el.createDiv({
+        cls: 'zs-caption',
+        text: names[palette.indexOf(m.color)],
+      })
+      const foot = el.createDiv('zs-foot')
+      swatches(
+        foot,
+        (c) => {
+          label.textContent = names[palette.indexOf(c)]
+          m.color = c
+          quote.style.borderColor = c
+          check()
+        },
+        m.color,
+      )
+      const ok = foot.createEl('button', {
+        cls: 'zs-save',
+        text: 'Save',
+        attr: { title: 'Ctrl / Cmd + Enter' },
+      })
+      ok.onclick = () =>
+        run(() => this.save({ ...m, comment: area.value.trim() }))
+      area.onkeydown = (e) => {
+        if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && !e.isComposing) {
+          e.preventDefault()
+          ok.click()
+        }
+      }
+      area.focus()
+    } else
+      el.createEl('p', {
+        cls: 'zs-muted',
+        text: imported
+          ? 'Changes here affect this vault only. Zotero stays unchanged.'
+          : 'This excerpt was edited in Markdown. Edit its text in the note.',
+      })
+    if (!actions) return
+    const bar = el.createDiv('zs-action')
+    const toggle = bar.createEl('button', {
+      text: m.hidden ? 'Restore highlight' : 'Remove highlight',
+    })
+    toggle.onclick = () => run(actions.toggle)
+    if (editable) {
+      const del = bar.createEl('button', {
+        cls: 'zs-danger',
+        text: 'Delete excerpt…',
+      })
+      del.onclick = () => {
+        if (dirty || busy) return
+        bar.hidden = true
+        const panel = el.createDiv('zs-confirm')
+        panel.createEl('p', {
+          text: 'Delete this highlight, excerpt and comment from the note? The PDF stays unchanged.',
+        })
+        const row = panel.createDiv('zs-action')
+        const cancel = row.createEl('button', { text: 'Cancel' })
+        cancel.onclick = () => {
+          panel.remove()
+          bar.hidden = false
+        }
+        row.createEl('button', {
+          text: 'Delete excerpt',
+          cls: 'mod-warning',
+        }).onclick = () => {
+          if (!dirty) run(actions.remove)
+          else {
+            cancel.click()
+            new Notice('Save your changes first.')
+          }
+        }
+        cancel.focus()
       }
     }
-    area.focus()
+    el.createDiv('zs-hint-text')
+    update()
   }
 }
 class Marks {
@@ -391,10 +469,15 @@ class Marks {
     this.keys = new Map()
     this.pending = new Map()
     const run = () => {
-      const l = this.leaves()[0]
-      if (l) this.pull(l, true)
-      else new Notice('Open a Zotero PDF first.')
+      const pdf = this.contextPDF()
+      if (pdf) this.pull({ view: { file: pdf } }, true)
+      else new Notice('Select a paper or its reading note first.')
     }
+    p.addCommand({
+      id: 'undo-removal',
+      name: 'Undo last highlight removal or restore',
+      callback: () => this.undo(),
+    })
     p.addCommand({ id: 'sync', name: 'Sync annotations', callback: run })
 
     p.addCommand({
@@ -446,6 +529,11 @@ class Marks {
       })
     }
     this.bind(document)
+    p.registerEvent(
+      this.app.workspace.on('window-close', (_, win) => {
+        if (win?.document) this.docs.delete(win.document)
+      }),
+    )
     const bindNotes = () => {
       if (!this.dead)
         for (const l of this.app.workspace.getLeavesOfType('markdown'))
@@ -466,8 +554,10 @@ class Marks {
     })
     p.registerEvent(
       this.app.vault.on('modify', (f) => {
-        if (f.extension === 'md' && this.cache.has(f.path))
+        if (f.extension === 'md') {
           this.cache.delete(f.path)
+          this.revision = (this.revision || 0) + 1
+        }
       }),
     )
     p.registerInterval(
@@ -515,7 +605,7 @@ class Marks {
     return l.view.viewer?.child?.pdfViewer?.pdfViewer
   }
   selection(
-    doc = this.leaves()[0]?.view.containerEl.ownerDocument || document,
+    doc = this.contextLeaf()?.view.containerEl.ownerDocument || document,
   ) {
     const s = doc.getSelection()
     if (!s?.rangeCount || s.isCollapsed || !s.toString().trim()) return
@@ -554,7 +644,7 @@ class Marks {
         rects,
         text: s.toString(),
         color: palette[0],
-        id: 'local-' + Date.now(),
+        id: 'local-' + require('crypto').randomUUID(),
       }
   }
   toolbar(doc, a, x, y) {
@@ -607,7 +697,7 @@ class Marks {
   }
   choose(
     a = this.selection(),
-    doc = this.leaves()[0]?.view.containerEl.ownerDocument || document,
+    doc = this.contextLeaf()?.view.containerEl.ownerDocument || document,
   ) {
     if (!a) return new Notice('Select text on a single page.')
     new Comment(this.app, a, (m) => this.saveMark(m, doc)).open()
@@ -622,6 +712,15 @@ class Marks {
     }
   }
   async library() {
+    if (this.loading) return this.loading
+    this.loading = this.loadLibrary()
+    try {
+      return await this.loading
+    } finally {
+      this.loading = null
+    }
+  }
+  async loadLibrary() {
     const list = await this.items('?itemType=attachment')
     this.catalog = list.filter(
       (a) => /^[A-Z0-9]{8}$/.test(a.key) && /\.pdf$/i.test(attachmentName(a)),
@@ -718,7 +817,7 @@ class Marks {
       this.status = { id, count: rows.length, n }
     } catch (e) {
       this.status = { id, error: e.message }
-      if (manual) new Notice('Check that Zotero is open. ' + e.message)
+      if (manual) new Notice(e.message)
     } finally {
       this.pending.delete(id)
     }
@@ -771,7 +870,21 @@ class Marks {
     const a = this.app.vault.adapter,
       path = this.path(pdf)
     if (!(await a.exists(path))) return []
-    return JSON.parse(await a.read(path))
+    const rows = JSON.parse(await a.read(path))
+    if (
+      !Array.isArray(rows) ||
+      rows.some(
+        (x) =>
+          !x ||
+          typeof x.id !== 'string' ||
+          !Number.isInteger(x.page) ||
+          !Array.isArray(x.rects),
+      )
+    )
+      throw Error(
+        'Cannot read the saved highlights. Check your backup before continuing.',
+      )
+    return rows
   }
   async store(pdf, rows) {
     const a = this.app.vault.adapter,
@@ -817,11 +930,7 @@ class Marks {
     )
   }
   append(pdf, rows, edit = false) {
-    const job = (this.writes || Promise.resolve()).then(() =>
-      this.commit(pdf, rows, edit),
-    )
-    this.writes = job.catch(() => {})
-    return job
+    return this.enqueue(() => this.commit(pdf, rows, edit))
   }
   async commit(pdf, rows, edit) {
     const note = this.note(pdf)
@@ -838,8 +947,25 @@ class Marks {
       const old = all.find((x) => x.id === m.id)
       const block = this.block(s, m)
       if (edit) {
-        if (!old || !block || block.text !== this.format(pdf, old))
+        if (
+          !old ||
+          !block ||
+          block.text !== this.format(pdf, old) ||
+          s.split('|' + this.token(m) + '] ').length !== 2 ||
+          (edit === 'remove' &&
+            (!m.id.startsWith('local-') ||
+              this.format(pdf, m) !== this.format(pdf, old)))
+        )
           throw Error('This excerpt has changed. Edit it directly in the note.')
+        if (edit === 'remove') {
+          const end = block.start + block.text.length
+          s = s.slice(0, block.start) + s.slice(end).replace(/^\n\n/, '')
+          all.splice(all.indexOf(old), 1)
+          count++
+          continue
+        }
+        if (old.hidden) m.hidden = true
+        else delete m.hidden
         s =
           s.slice(0, block.start) +
           this.format(pdf, m) +
@@ -847,30 +973,38 @@ class Marks {
         all[all.indexOf(old)] = m
       } else {
         if (old || block || s.includes('%%zs {"id":"' + m.id + '"')) continue
-        if (
-          m.id.startsWith('local-') &&
-          all.some(
+        if (m.id.startsWith('local-')) {
+          const prior = all.find(
             (x) =>
-              x.page === m.page &&
-              x.text === m.text &&
-              JSON.stringify(x.rects) === JSON.stringify(m.rects) &&
+              x.id.startsWith('local-') &&
+              this.samePlace(x, m) &&
               this.block(s, x),
           )
+          if (prior)
+            throw Error(
+              prior.hidden
+                ? 'Already saved. Restore it in Browse highlights → Removed.'
+                : 'Already highlighted. Click the highlight to edit it.',
+            )
+        } else if (
+          all.some((x) => this.family(x) === this.family(m) && x.hidden)
         )
-          throw Error('Already highlighted. Click the highlight to edit it.')
+          m.hidden = true
         s = this.insert(s, pdf, m, all)
         all.push(m)
       }
       count++
     }
     if (!count) return 0
+    if (before.includes('\r\n')) s = s.replace(/\n/g, '\r\n')
     await this.store(pdf, all)
     const conflict = () => {
       throw Error('The note changed. Please try again.')
     }
     try {
       if (ed) {
-        if (ed.getValue() !== before) conflict()
+        if (this.dead || this.editor(note) !== ed || ed.getValue() !== before)
+          conflict()
         let i = 0,
           j = 0
         while (i < before.length && i < s.length && before[i] === s[i]) i++
@@ -885,15 +1019,15 @@ class Marks {
           ed.offsetToPos(i),
           ed.offsetToPos(before.length - j),
         )
-      } else await v.process(note, (t) => (t === before ? s : conflict()))
+      } else
+        await v.process(note, (t) =>
+          !this.dead && !this.editor(note) && t === before ? s : conflict(),
+        )
     } catch (e) {
       await this.store(pdf, prev)
       throw e
     }
-    this.cache.delete(note.path)
-    void this.paint().catch(() => {
-      this.cache.delete(note.path)
-    })
+    await this.refresh(pdf)
     return count
   }
   hit(e, doc) {
@@ -914,10 +1048,9 @@ class Marks {
     const a = entry.marks.find(
       (m) =>
         m.page === n &&
-        m.id.startsWith('local-') &&
         m.rects.some(([u, v, w, z]) => x >= u && x <= w && y >= v && y <= z),
     )
-    if (a?.text) this.choose({ ...a, pdf, editing: true }, doc)
+    if (a) void this.manage(pdf, a, doc).catch((e) => new Notice(e.message))
   }
   // A highlight card carries its annotation token, and its link identifies the PDF.
   bindNavigation(doc) {
@@ -935,7 +1068,7 @@ class Marks {
       if (
         !target.closest ||
         target.closest(
-          'button, input, textarea, .callout-fold, .edit-block-button, .cm-embed-block-edit',
+          'button, [role=button], input, textarea, a:not(.internal-link), .callout-fold, .edit-block-button, .cm-embed-block-edit',
         )
       )
         return
@@ -1108,75 +1241,307 @@ class Marks {
     }
   }
 
+  contextLeaf() {
+    const leaves = this.leaves(),
+      active = this.app.workspace.activeLeaf
+    const same = leaves.find(
+      (l) =>
+        l === active ||
+        (active?.view.file && this.note(l.view.file) === active.view.file),
+    )
+    if (same) return same
+    const focused = leaves.filter((l) =>
+      l.view.containerEl.ownerDocument.hasFocus(),
+    )
+    return focused.length === 1
+      ? focused[0]
+      : leaves.length === 1
+        ? leaves[0]
+        : null
+  }
+  // A linked note may be active even when its PDF has been closed.
+  contextPDF() {
+    const w = this.app.workspace,
+      f = w.activeLeaf?.view.file
+    if (f?.extension === 'md' && / - [A-F0-9]{12}$/.test(f.basename)) {
+      const pdf = this.app.vault.getAbstractFileByPath(
+        folder + '/PDF/' + f.basename + '.pdf',
+      )
+      if (pdf && this.note(pdf) === f) return pdf
+    }
+    return this.contextLeaf()?.view.file
+  }
+  enqueue(job) {
+    const result = (this.writes || Promise.resolve()).then(() => {
+      if (this.dead) throw Error('Plugin unloaded. Reopen the paper.')
+      return job()
+    })
+    this.writes = result.catch(() => {})
+    return result
+  }
+  async refresh(pdf) {
+    const note = this.note(pdf)
+    if (note) this.cache.delete(note.path)
+    this.revision = (this.revision || 0) + 1
+    try {
+      await this.paint()
+    } catch {
+      new Notice('Saved. Reopen the PDF to refresh its highlights.')
+    }
+    for (const refresh of this.panels || [])
+      if (refresh.pdf === pdf) void refresh()
+  }
+  async visibleChange(pdf, id, hidden) {
+    return this.enqueue(async () => {
+      const rows = await this.records(pdf)
+      const m = rows.find((x) => x.id === id)
+      if (!m) throw Error('This highlight is no longer available.')
+      if (Boolean(m.hidden) === hidden) return false
+      const next = rows.map((x) =>
+        this.family(x) === this.family(m) ? { ...x, hidden } : x,
+      )
+      await this.store(pdf, next)
+      await this.refresh(pdf)
+      return true
+    })
+  }
+  family(m) {
+    return m.id.startsWith('local-') ? m.id : m.id.split('-')[0]
+  }
+  feedback(message, undo) {
+    const item = { undo }
+    this.undoStack = (this.undoStack || []).slice(-19)
+    this.undoStack.push(item)
+    const fragment = document.createDocumentFragment()
+    const box = fragment.createDiv('zs-undo')
+    box.createSpan({ text: message })
+    const btn = box.createEl('button', { text: 'Undo' })
+    const n = new Notice(fragment, 8000)
+    item.close = () => n.hide()
+    btn.onclick = () => this.undo(item)
+  }
+  async undo(item = this.undoStack?.at(-1)) {
+    if (!item) return new Notice('Nothing to undo.')
+    if (item.busy) return
+    item.busy = true
+    try {
+      await item.undo()
+      this.undoStack = this.undoStack.filter((i) => i !== item)
+      item.close()
+      new Notice('Undone', 1400)
+    } catch (e) {
+      new Notice(e.message)
+    } finally {
+      item.busy = false
+    }
+  }
+  async toggle(pdf, m) {
+    const hidden = !m.hidden
+    if (await this.visibleChange(pdf, m.id, hidden))
+      this.feedback(
+        hidden ? 'Highlight removed · Note kept' : 'Highlight restored',
+        () => this.visibleChange(pdf, m.id, !hidden),
+      )
+  }
+  async removeExcerpt(pdf, m) {
+    if (!m.id.startsWith('local-'))
+      throw Error('Zotero annotations can only be hidden here.')
+    await this.enqueue(() => this.commit(pdf, [m], 'remove'))
+    this.feedback('Excerpt removed from note', () => this.append(pdf, [m]))
+  }
+  async manage(pdf, m, doc) {
+    const note = this.note(pdf)
+    if (!note) throw Error('Open the matching note first.')
+    const text =
+      this.editor(note)?.getValue() ?? (await this.app.vault.read(note))
+    const block = this.block(text, m)
+    if (!block) throw Error('This excerpt is no longer in the note.')
+    const local = m.id.startsWith('local-')
+    const editable = local && block.text === this.format(pdf, m)
+    const modal = new Comment(
+      this.app,
+      { ...m, pdf, editing: true },
+      (row) => this.saveMark(row, doc),
+      {
+        editable,
+        local,
+        live: this.previewText(block),
+        toggle: () => this.toggle(pdf, m),
+        remove: () => this.removeExcerpt(pdf, m),
+      },
+    )
+    modal.open()
+  }
+  previewText(block) {
+    return block.text
+      .split('\n')
+      .slice(1)
+      .join('\n')
+      .replace(/^> ?/gm, '')
+      .replace(/\*\*/g, '')
+      .replace(/\\([\\*_\[\]<>~$|])/g, '$1')
+      .trim()
+  }
+  samePlace(a, b) {
+    if (a.page !== b.page || plain(a.text) !== plain(b.text)) return false
+    const p = a.rects?.[0],
+      q = b.rects?.[0]
+    return !!p && !!q && Math.abs(p[0] - q[0]) < 3 && Math.abs(p[1] - q[1]) < 3
+  }
   async browse() {
-    const l = this.leaves()[0]
-    if (!l) return new Notice('Open a Zotero PDF first.')
-    const pdf = l.view.file,
-      note = this.note(pdf)
+    const pdf = this.contextPDF()
+    if (!pdf) return new Notice('Select a paper or its reading note first.')
+    const note = this.note(pdf)
     if (!note)
       return new Notice('Use Continue reading to open the matching note.')
-    const s = this.editor(note)?.getValue() ?? (await this.app.vault.read(note))
-    const rows = (await this.records(pdf))
-      .filter((m) => this.block(s, m))
-      .sort((a, b) => this.compare(a, b))
     const modal = new Modal(this.app)
     modal.setTitle('Highlights')
     modal.modalEl.addClass('zs-library')
     const el = modal.contentEl
-    const search = el.createEl('input', {
+    el.createDiv({ cls: 'zs-paper', text: pdf.basename.slice(0, -15) })
+    const filters = el.createDiv('zs-filters')
+    const search = filters.createEl('input', {
       type: 'search',
       placeholder: 'Search excerpts and notes…',
+      attr: { 'aria-label': 'Search excerpts and notes' },
     })
-    const select = el.createEl('select')
-    select.createEl('option', { value: '', text: 'All colors' })
+    const select = filters.createEl('select', {
+      attr: { 'aria-label': 'Category' },
+    })
+    select.createEl('option', { value: '', text: 'All categories' })
     names.forEach((name, i) =>
       select.createEl('option', { value: palette[i], text: name }),
     )
     select.createEl('option', { value: 'z', text: 'Zotero' })
+    const tabs = el.createDiv('zs-tabs')
+    const active = tabs.createEl('button'),
+      hidden = tabs.createEl('button')
     const list = el.createDiv('zs-list')
+    let removed = false,
+      rows = [],
+      version = 0
     const draw = () => {
       list.empty()
-      for (const m of rows) {
+      const n = rows.filter((x) => x.m.hidden).length
+      active.textContent = 'Highlights · ' + (rows.length - n)
+      hidden.textContent = 'Removed · ' + n
+      active.setAttribute('aria-pressed', String(!removed))
+      hidden.setAttribute('aria-pressed', String(removed))
+      for (const { m, live } of rows) {
+        if (!!m.hidden !== removed) continue
         const i = m.id.startsWith('local-') ? palette.indexOf(m.color) : -1
         if (select.value && select.value !== (i < 0 ? 'z' : m.color)) continue
-        const live = this.block(s, m)
-          .text.split('\n')
-          .slice(1)
-          .join('\n')
-          .replace(/^> ?/gm, '')
-          .replace(/\*\*/g, '')
-        if (!live.toLowerCase().includes(search.value.toLowerCase())) continue
-        const b = list.createEl('button')
-        b.style.borderLeftColor = m.color || '#999'
-        b.createEl('strong', {
-          text: (names[i] || 'Zotero') + ' · p. ' + m.page,
+        const title = (names[i] || 'Zotero') + ' · p. ' + m.page
+        if (
+          !(title + ' ' + live)
+            .toLowerCase()
+            .includes(search.value.trim().toLowerCase())
+        )
+          continue
+        const item = list.createDiv('zs-item')
+        item.style.borderLeftColor = m.hidden
+          ? 'var(--text-faint)'
+          : m.color || '#999'
+        const b = item.createEl('button', {
+          cls: 'zs-open',
+          attr: { title: 'Go to passage' },
         })
+        b.createEl('strong', { text: title })
         b.createDiv({ text: live || 'View page' })
-        b.onclick = async () => {
+        b.onclick = () => {
           modal.close()
-          await this.navigate(pdf, m.page, this.token(m))
+          const source = this.app.workspace
+            .getLeavesOfType('markdown')
+            .find((l) => l.view.file === note && l.view.containerEl.offsetWidth)
+          this.navigate(pdf, m.page, this.token(m), source)
         }
+        const controls = item.createDiv('zs-tools')
+        const action = (label, fn) => {
+          const btn = controls.createEl('button', {
+            text: label,
+            attr: { 'aria-label': label + ' · ' + title },
+          })
+          btn.onclick = async () => {
+            btn.disabled = true
+            try {
+              await fn()
+            } catch (e) {
+              new Notice(e.message)
+            } finally {
+              btn.disabled = false
+            }
+          }
+        }
+        if (i >= 0) action('Edit', () => this.manage(pdf, m, el.ownerDocument))
+        action(removed ? 'Restore' : 'Remove highlight', () =>
+          this.toggle(pdf, m),
+        )
       }
       if (!list.children.length)
         list.createEl('p', {
-          text: rows.length
-            ? 'No matches.'
-            : 'Select text in the PDF to start highlighting.',
+          cls: 'zs-empty',
+          text:
+            search.value || select.value
+              ? 'No matches. Try another search or category.'
+              : removed
+                ? 'Removed highlights will appear here.'
+                : n
+                  ? 'Check Removed to restore a highlight.'
+                  : 'Select text in the PDF to add your first highlight.',
         })
     }
+    const refresh = async () => {
+      const seq = ++version
+      try {
+        const s =
+          this.editor(note)?.getValue() ?? (await this.app.vault.read(note))
+        const latest = new Map()
+        for (const m of await this.records(pdf)) {
+          const b = this.block(s, m)
+          if (b) latest.set(this.family(m), { m, live: this.previewText(b) })
+        }
+        if (seq !== version) return
+        rows = [...latest.values()].sort((a, b) => this.compare(a.m, b.m))
+        draw()
+      } catch (e) {
+        new Notice('Cannot read highlights. ' + e.message)
+      }
+    }
+    this.panels ??= new Set()
+    refresh.pdf = pdf
+    this.panels.add(refresh)
+    modal.onClose = () => {
+      this.panels.delete(refresh)
+      version++
+    }
+    active.onclick = () => {
+      removed = false
+      draw()
+    }
+    hidden.onclick = () => {
+      removed = true
+      draw()
+    }
     search.oninput = select.onchange = draw
-    draw()
     modal.open()
     search.focus()
+    await refresh()
   }
   async paint() {
     for (const l of this.leaves()) {
       if (!/[A-F0-9]{12}$/.test(l.view.file.basename)) continue
       this.bind(l.view.containerEl.ownerDocument)
       const note = this.note(l.view.file)
-      if (!note) continue
+      if (!note) {
+        l.view.containerEl
+          .querySelectorAll('.zs-layer')
+          .forEach((el) => el.remove())
+        continue
+      }
       let data = this.cache.get(note.path)
       if (!data) {
+        const revision = this.revision,
+          file = l.view.file
         const s =
           this.editor(note)?.getValue() ?? (await this.app.vault.read(note))
         if (this.dead) return
@@ -1195,7 +1560,13 @@ class Marks {
               )
           } catch {}
         }
-        data = { marks: [...marks.values()], stamp: Date.now() }
+        if (this.dead || revision !== this.revision || file !== l.view.file)
+          continue
+        this.stamp = (this.stamp || 0) + 1
+        data = {
+          marks: [...marks.values()].filter((x) => !x.hidden),
+          stamp: this.stamp,
+        }
         this.cache.set(note.path, data)
       }
       for (const page of l.view.containerEl.querySelectorAll(

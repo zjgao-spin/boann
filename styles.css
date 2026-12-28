@@ -165,42 +165,100 @@
 .zs-colors {
   flex-wrap: wrap;
 }
-.zs-library .modal-content input {
-  width: 65%;
-  margin-right: 3%;
+.modal.zs-library {
+  width: min(580px, 94vw);
+  padding: 22px;
 }
-.zs-library select {
-  width: 32%;
-}
-.zs-list {
-  margin-top: 16px;
-  max-height: 54vh;
+.zs-library .modal-content {
   overflow: auto;
 }
-.zs-list button {
+.zs-paper {
+  font-size: 13px;
+  color: var(--text-muted);
+  margin: 0 0 14px;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.zs-filters,
+.zs-tabs,
+.zs-tools,
+.zs-undo,
+.zs-action {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.zs-filters {
+  flex-wrap: wrap;
+}
+.zs-filters input {
+  min-width: 110px;
+  flex: 1;
+}
+.zs-filters select {
+  max-width: 100%;
+}
+.zs-tabs {
+  padding: 12px 0 6px;
+  border-bottom: 1px solid var(--background-modifier-border);
+}
+.zs-tabs button,
+.zs-tools button,
+.zs-action button:not(.mod-warning),
+.zs-undo button {
+  font-size: 12px;
+  padding: 5px 9px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-muted);
+  cursor: pointer;
+  border-radius: 6px;
+}
+.zs-undo button {
+  color: inherit;
+  text-decoration: underline;
+}
+.zs-tabs button[aria-pressed='true'],
+.zs-tabs button:hover,
+.zs-tools button:hover,
+.zs-action button:not(.mod-warning):hover {
+  background: var(--background-modifier-hover);
+  color: var(--text-normal);
+}
+.zs-list {
+  margin-top: 12px;
+  max-height: 50vh;
+  overflow: auto;
+}
+.zs-item {
+  border-left: 3px solid;
+  background: var(--background-secondary);
+  margin-bottom: 12px;
+  border-radius: 0 10px 10px 0;
+  overflow: hidden;
+}
+.zs-list .zs-open {
   display: block;
   white-space: normal;
   text-align: left;
   width: 100%;
   height: auto;
-  border: 0;
-  border-left: 3px solid;
-  border-radius: 0 8px 8px 0;
-  background: var(--background-secondary);
+  padding: 12px 16px 7px;
   box-shadow: none;
-  margin: 0 0 10px;
-  padding: 12px 16px;
+  background: transparent;
   cursor: pointer;
 }
-.zs-list button:hover {
+.zs-list .zs-open:hover {
   background: var(--background-modifier-hover);
 }
-.zs-list strong {
+.zs-list .zs-open strong {
   font-size: 12px;
   color: var(--text-muted);
   font-weight: 600;
 }
-.zs-list button div {
+.zs-list .zs-open div {
   white-space: pre-line;
   font-size: 14px;
   line-height: 1.55;
@@ -209,6 +267,49 @@
   -webkit-line-clamp: 5;
   -webkit-box-orient: vertical;
   overflow: hidden;
+}
+.zs-tools {
+  padding: 0 8px 6px;
+  justify-content: flex-end;
+}
+.zs-action {
+  margin-top: 14px;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.zs-action[hidden] {
+  display: none;
+}
+.zs-action button.zs-danger:not(.mod-warning) {
+  color: var(--text-error);
+}
+.zs-action button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.zs-hint-text,
+.zs-empty,
+.zs-muted {
+  font-size: 12px;
+  color: var(--text-muted);
+  line-height: 1.5;
+  margin: 6px 0 0;
+}
+.zs-empty {
+  text-align: center;
+  padding: 24px 8px;
+}
+.zs-confirm {
+  font-size: 14px;
+}
+.zs-library button:focus-visible,
+.zs-note button:focus-visible,
+.zs-bar button:focus-visible {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: -2px;
+}
+.zs-note .zs-excerpt {
+  white-space: pre-line;
 }
 .callout[data-callout^='zs-'] {
   border: 0;

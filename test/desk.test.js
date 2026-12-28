@@ -258,3 +258,106 @@ test('Out of range page numbers produce an error without scrolling', async () =>
   await assert.rejects(go(8), /Page not found/)
   assert.equal(scrolls.length, 0)
 })
+
+test('Remove, persist, and restore leave the Markdown byte-for-byte intact', async () => {
+  const { m, read, change } = mock()
+  await m.append(pdf, [a])
+  change(read().replace('First line', 'My own edited lines'))
+  const before = read()
+  await m.visibleChange(pdf, a.id, true)
+  assert.equal(read(), before)
+  assert.equal((await m.records(pdf))[0].hidden, true)
+  const reboot = mock().m
+  reboot.records = m.records
+  reboot.store = m.store
+  assert.equal(await reboot.visibleChange(pdf, a.id, false), true)
+  assert.equal((await m.records(pdf))[0].hidden, false)
+  assert.equal(read(), before)
+})
+test('Hidden Zotero annotations stay hidden after importing a revision', async () => {
+  const { m, read } = mock(),
+    remote = { ...a, id: 'ABCDEFGH-AAAA' }
+  await m.append(pdf, [remote])
+  await m.visibleChange(pdf, remote.id, true)
+  await m.append(pdf, [{ ...remote, id: 'ABCDEFGH-BBBB', comment: 'Revised' }])
+  assert.ok((await m.records(pdf)).every((row) => row.hidden))
+  await assert.rejects(m.removeExcerpt(pdf, remote), /Zotero/)
+  await m.visibleChange(pdf, 'ABCDEFGH-BBBB', false)
+  assert.ok((await m.records(pdf)).every((row) => !row.hidden))
+  assert.ok(read().includes('Revised'))
+})
+test('Delete one generated excerpt and undo while preserving unrelated writing', async () => {
+  const { m, read } = mock()
+  m.feedback = (label, undo) => (m.undoAction = undo)
+  const other = { ...a, id: 'local-2', page: 2, text: 'Another passage' }
+  await m.append(pdf, [a, other])
+  const saved = read()
+  await m.removeExcerpt(pdf, a)
+  assert.ok(!read().includes(a.text))
+  assert.ok(read().includes(other.text))
+  assert.ok(read().includes('Keep this sentence.'))
+  assert.equal((await m.records(pdf)).length, 1)
+  await m.undoAction()
+  assert.equal(read(), saved)
+  assert.equal((await m.records(pdf)).length, 2)
+})
+test('A hand edit, duplicated token, or stale dialog prevents deletion', async () => {
+  const { m, read, change } = mock()
+  await m.append(pdf, [a])
+  const orig = read()
+  for (const s of [
+    orig.replace('First line', 'Do not delete'),
+    orig + '\n' + m.format(pdf, a),
+  ]) {
+    change(s)
+    await assert.rejects(m.removeExcerpt(pdf, a), /changed/)
+    assert.equal(read(), s)
+  }
+  change(orig)
+  await m.append(pdf, [{ ...a, comment: 'Changed' }], true)
+  await assert.rejects(m.removeExcerpt(pdf, a), /changed/)
+  assert.ok(read().includes('Changed'))
+})
+test('Switching the editor while saving cannot write an excerpt to another paper', async () => {
+  const { m } = mock()
+  let writes = 0,
+    open = true
+  const editor = { getValue: () => '# Note', replaceRange: () => writes++ }
+  m.editor = () => (open ? editor : null)
+  const save = m.store
+  m.store = async (...args) => {
+    open = false
+    await save(...args)
+  }
+  await assert.rejects(m.append(pdf, [a]), /changed/)
+  assert.equal(writes, 0)
+  assert.equal((await m.records(pdf)).length, 0)
+})
+test('Resolve active PDF or its matching note; never guess between two windows', () => {
+  const { m } = mock()
+  const leaves = ['A', 'B'].map((name) => ({
+    view: {
+      file: { name },
+      containerEl: { ownerDocument: { hasFocus: () => false } },
+    },
+  }))
+  const note = { name: 'note' }
+  m.leaves = () => leaves
+  m.note = (p) => (p.name === 'B' ? note : undefined)
+  const w = m.app.workspace
+  w.activeLeaf = leaves[1]
+  assert.equal(m.contextLeaf(), leaves[1])
+  w.activeLeaf = { view: { file: note } }
+  assert.equal(m.contextLeaf(), leaves[1])
+  w.activeLeaf = null
+  assert.equal(m.contextLeaf(), null)
+})
+test('Slight zoom changes do not duplicate the same passage', async () => {
+  const { m } = mock()
+  await m.append(pdf, [a])
+  await assert.rejects(
+    m.append(pdf, [{ ...a, id: 'local-zoom', rects: [[10.3, 10.2, 51, 25]] }]),
+    /Already highlighted/,
+  )
+  assert.equal((await m.records(pdf)).length, 1)
+})

@@ -1,8 +1,12 @@
-# FolioLark Papers
+![FolioLark Papers. A skylark perched on a birdwatching field guide.](./images/cover.png)
 
 Read a Zotero PDF beside its Markdown note. Select text for a highlight, add your interpretation, and use the page link to check the original passage later.
 
-**Desktop beta · Personal Zotero library · One-way import**
+**Desktop · Zotero personal library · Read-only import**
+
+![An illustrated example. A research question sits next to a passage highlighted on page four of a fictional paper about birdsong.](./images/passage.png)
+
+*Illustrations use a fictional study. No personal library, account or screenshot is shown.*
 
 ## Start with one paper
 
@@ -16,19 +20,35 @@ Read a Zotero PDF beside its Markdown note. Select text for a highlight, add you
 
 Choose **Continue reading** for papers already in this vault, even when Zotero is closed. Click a local highlight to revise its color or note. If you edited a generated passage in Markdown, continue editing there so the plugin can preserve your changes.
 
+## Change or remove a highlight
+
+Click marked text in the PDF or use **Browse highlights**. The list also works from a matching reading note when the PDF is closed.
+
+| I want to… | What to choose |
+| --- | --- |
+| Change the color or comment | Select **Edit** on a local highlight and save. |
+| Remove the color but keep the passage and comment | **Remove highlight**. The Markdown card and its page link remain. |
+| Bring the color back | **Undo** in the notification, or **Browse highlights → Removed → Restore**. |
+| Remove a local excerpt and its comment | **Edit → Delete excerpt…** and confirm. This removes the generated card and annotation. Use **Undo** immediately if needed. |
+| Hide a Zotero annotation | **Remove highlight**. This hides its overlay in this vault. The Zotero library is unchanged. |
+
+![Quick guide showing Remove highlight, Undo and Restore.](./images/undo.png)
+
+**Undo last highlight removal or restore** remembers up to 20 actions in the current plugin session. Removed colors persist across restarts. Deleted excerpts do not appear under Removed. To protect hand edits, the plugin disables editing and deletion of cards whose text you have changed directly in Markdown. You can still hide their highlights.
+
 ## How import works
 
-- The plugin copies selected PDFs to **02 Literature/Zotero/PDF**. Existing copies are left alone. Changes to the original PDF do not refresh the copy.
+- The in-app picker copies selected PDFs of up to 512 MB to **02 Literature/Zotero/PDF**. Existing copies are left alone. Changes to the original PDF do not refresh the copy.
 - Notes begin in **02 Literature/Zotero**. You can move them within the vault. Keep their filenames unchanged.
 - Zotero annotations are checked when a PDF opens and once per minute while visible. Use **Sync annotations** for a manual check.
 - Changed Zotero annotations are appended as revisions. Deletions do not propagate. Local highlights and comments stay in the vault. The original PDF and Zotero records are never edited.
-- The eight categories are Key point, Method, Result, Question, Theory, Application, Reference and Limitation. Each note includes a page link. Screen coordinates are stored separately.
+- The eight categories are Key point, Method, Result, Question, Theory, Application, Reference and Limitation. Each note includes a page link. PDF coordinates are stored separately.
 
-## Installing the beta
+## Manual installation
 
-Use Obsidian Desktop 1.13 or newer. Download main.js, styles.css and manifest.json from the same release into your vault's .obsidian/plugins/foliolark-papers/ folder. Restart Obsidian and enable **FolioLark Papers** under Settings → Community plugins. Try it in a test vault first.
+Use Obsidian Desktop 1.13 or newer. Download the desktop ZIP from [GitHub Releases](https://github.com/zjgao-spin/foliolark-papers/releases) and extract the foliolark-papers folder into your vault's .obsidian/plugins/ directory. **Updating?** Keep the annotations folder and replace only main.js, styles.css and manifest.json. Restart Obsidian and enable **FolioLark Papers** under Settings → Community plugins. Try it in a test vault first.
 
-The optional Windows helper in the source repository opens PDFs from Zotero by double-click. The plugin works without it. The helper is installed manually.
+The [optional Windows helper](./windows/README.md) in the source repository opens PDFs from Zotero by double-click. The plugin works without it. The helper is installed manually.
 
 ## Privacy and moving devices
 
@@ -46,6 +66,6 @@ For your other desktop, sync the vault, PDFs and .obsidian/plugins/foliolark-pap
 
 ## Development
 
-The unbundled main.js is the runtime source. There is no build step or package installation. Run node --test test/desk.test.js with Node.js 20 or later. Tests use synthetic data by default.
+The unbundled main.js is the runtime source. There is no build step or package installation. Run 'node --test' with Node.js 20 or later. Tests use synthetic data by default. The cover was generated with AI. The two diagrams were drawn from scratch with fictional content.
 
 License: MIT. Independent community project. Unaffiliated with Obsidian or Zotero.
