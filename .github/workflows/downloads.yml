@@ -14,7 +14,8 @@ concurrency:
 
 jobs:
   snapshot:
-    if: github.repository == 'zjgao-spin/foliolark-papers' && github.ref == 'refs/heads/main'
+    # Keep scheduled writes in the original repository, including after a rename.
+    if: github.repository_id == '1514560065' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

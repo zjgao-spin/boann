@@ -10,7 +10,7 @@ Read a Zotero PDF beside an editable Markdown note. Each highlight links back to
 2. Search for **Boann** or open its [community listing](https://community.obsidian.md/plugins/foliolark-papers). Choose **Install**, then **Enable**.
 3. Open Zotero Desktop. In **Settings → Advanced**, enable the local API. Make sure the PDF opens locally in your personal library.
 
-**Manual installation** — Download the **desktop ZIP** from [Releases](https://github.com/zjgao-spin/foliolark-papers/releases/latest). Extract the `foliolark-papers` folder into `.obsidian/plugins/` inside your vault. Restart Obsidian and enable **Boann** under **Settings → Community plugins**.
+**Manual installation** — Download the **desktop ZIP** from [Releases](https://github.com/zjgao-spin/boann/releases/latest). Extract the `foliolark-papers` folder into `.obsidian/plugins/` inside your vault. Restart Obsidian and enable **Boann** under **Settings → Community plugins**.
 
 **Updating manually?** Back up your vault first. Replace only `main.js`, `manifest.json` and `styles.css`. Keep `data.json` and the `annotations` folder, then restart Obsidian.
 

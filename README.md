@@ -4,7 +4,7 @@
 
 **Desktop · Zotero personal library · Read-only import**
 
-[Install in Obsidian](https://community.obsidian.md/plugins/foliolark-papers) · [User guide](./USER_GUIDE.md) · [Desktop ZIP](https://github.com/zjgao-spin/foliolark-papers/releases/latest) · [Report a problem](https://github.com/zjgao-spin/foliolark-papers/issues)
+[Install in Obsidian](https://community.obsidian.md/plugins/foliolark-papers) · [User guide](./USER_GUIDE.md) · [Desktop ZIP](https://github.com/zjgao-spin/boann/releases/latest) · [Report a problem](https://github.com/zjgao-spin/boann/issues)
 
 > **Already using FolioLark Papers?** Update in place to get Boann. Your settings, annotations and Zotero launcher keep working. The plugin ID and folder stay `foliolark-papers`.
 
@@ -70,7 +70,7 @@ Choose **Settings** from the open book menu or go to **Settings → Boann**. Und
 
 ## Manual installation
 
-Use Obsidian Desktop 1.13 or newer. Download the desktop ZIP from [GitHub Releases](https://github.com/zjgao-spin/foliolark-papers/releases) and extract the `foliolark-papers` folder into your vault's `.obsidian/plugins/` directory. **Updating?** Keep `annotations/` and `data.json`. Replace only `main.js`, `styles.css` and `manifest.json`. Restart Obsidian and enable **Boann** under Settings → Community plugins. Try it in a test vault first.
+Use Obsidian Desktop 1.13 or newer. Download the desktop ZIP from [GitHub Releases](https://github.com/zjgao-spin/boann/releases) and extract the `foliolark-papers` folder into your vault's `.obsidian/plugins/` directory. **Updating?** Keep `annotations/` and `data.json`. Replace only `main.js`, `styles.css` and `manifest.json`. Restart Obsidian and enable **Boann** under Settings → Community plugins. Try it in a test vault first.
 
 The [optional Windows helper](./windows/README.md) in the source repository opens PDFs from Zotero by double-click. The plugin works without it. The helper is installed manually.
 
@@ -97,7 +97,7 @@ Before updating or uninstalling, back up your PDFs, notes and the `.obsidian/plu
 ## Contributors
 
 - [zjgao-spin](https://github.com/zjgao-spin) maintains Boann and directs the product.
-- OpenAI Codex assisted with plugin development, testing, documentation and release preparation.
+- [OpenAI Codex](https://github.com/codex) assisted with plugin development, testing, documentation and release preparation.
 
 ## Development
 

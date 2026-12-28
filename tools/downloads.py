@@ -10,7 +10,7 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 from urllib.request import Request, urlopen
 
-API = "https://api.github.com/repos/zjgao-spin/foliolark-papers/releases"
+API = "https://api.github.com/repos/zjgao-spin/boann/releases"
 FIELDS = ("date_utc", "main_js", "desktop_zip")
 # Include the original release assets so the rename preserves the cumulative count.
 ARCHIVE = re.compile(r"(?:foliolark-papers|boann)-[0-9][0-9A-Za-z.+_-]*-desktop\.zip")
