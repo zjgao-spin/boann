@@ -8,7 +8,7 @@ Read a Zotero PDF beside an editable Markdown note. Each highlight links back to
 
 1. In Obsidian Desktop 1.13 or later, open **Settings → Community plugins → Browse**.
 2. Search for **Boann** or open its [community listing](https://community.obsidian.md/plugins/foliolark-papers). Choose **Install**, then **Enable**.
-3. Open Zotero Desktop. In **Settings → Advanced**, enable the local API. Make sure the PDF opens locally in your personal library.
+3. Open Zotero Desktop. For the in-app picker and annotation import, enable the local API in **Settings → Advanced**. Make sure the PDF is downloaded in your personal library.
 
 **Manual installation** — Download the **desktop ZIP** from [Releases](https://github.com/zjgao-spin/boann/releases/latest). Extract the `foliolark-papers` folder into `.obsidian/plugins/` inside your vault. Restart Obsidian and enable **Boann** under **Settings → Community plugins**.
 
@@ -23,11 +23,23 @@ For keyboard access, press **Ctrl+P** (**Cmd+P** on macOS) and type **Boann** in
 ## Open a paper
 
 - **From Obsidian** — Choose **Open paper from Zotero**. Search for a filename, attachment title or item key. Select a PDF and press **Enter**.
+- **From Zotero on Mac** — Use [Mac setup](#open-from-zotero-on-mac) once. Boann sets Zotero’s PDF reader for you.
 - **From Zotero on Windows** — Set up the [optional launcher](./windows/README.md), then double-click a PDF attachment in Zotero.
 
 ![A fictional attachment opens in Obsidian with the PDF and note side by side.](./images/open.png)
 
 The PDF copy goes into `02 Literature/Zotero/PDF`. The matching note starts in `02 Literature/Zotero`. You can move the note within the vault if you keep its filename. Choose **Continue reading** to reopen a saved paper, even when Zotero is closed.
+
+## Open from Zotero on Mac
+
+1. Open the vault where you want to read. Update Boann to **0.3.0** or later and enable it. If this is a new Zotero installation, open Zotero once. Save your work, then **quit Zotero with ⌘Q**. Leave Obsidian open.
+2. In Obsidian, go to **Settings → Boann → Zotero**. Next to **Open from Zotero**, choose **Set up → Open Script Editor**.
+3. Review the local script in Apple’s Script Editor. Press **⌘R** within 15 minutes. The script exports a reader to your user Applications folder. Boann verifies the reader, saves your previous Zotero PDF preference and switches it automatically. Wait for **Zotero connected** in Obsidian.
+4. Reopen Zotero. **Double-click a downloaded PDF attachment** in My Library. The PDF and note should open side by side in the selected vault. A single click selects the item.
+
+**Restore your previous reader** by quitting Zotero and choosing **Settings → Boann → Zotero → Set up → Restore**. Do this before uninstalling Boann or connecting another vault. You can then remove the exported Boann Reader app. Your system PDF default stays unchanged.
+
+If setup cannot identify one default Zotero profile or detects a reader override, it stops without replacing your choice. Use **Open paper from Zotero** in Obsidian while you check the profile. If a setup link expires, start again from **Set up**. Keep the generated script private.
 
 ## Preview a reference
 
@@ -83,6 +95,7 @@ Open **Settings → Boann**.
 | Reading | Reference preview | Turn on to show a citation card without moving the current page. |
 | Zotero | Automatic import | On by default. Turn it off to import annotations manually with **Sync annotations**. |
 | Zotero | Local connection | Click **Check connection** to test read-only access to Zotero’s local API. |
+| Zotero | Open from Zotero (Mac) | Set up double-click opening or restore your earlier PDF reader. |
 
 ## Troubleshooting
 
@@ -93,4 +106,4 @@ Open **Settings → Boann**.
 
 ## Privacy
 
-Zotero access is read-only. Local highlights stay in your vault. The plugin leaves the original PDF untouched. Your vault sync or backup provider may copy PDFs, notes and annotation data. Keep a backup of all three before uninstalling.
+Boann reads your Zotero library and leaves the original PDF untouched. The optional Mac setup changes only Zotero’s PDF reader preference, with a private backup in the profile. A one-time local cache file passes each PDF path to the plugin. Local highlights stay in your vault. Your vault sync or backup provider may copy PDFs, notes and annotation data. Keep a backup of all three before uninstalling.

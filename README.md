@@ -2,7 +2,7 @@
 
 **Boann** opens a Zotero PDF beside its Markdown note in Obsidian. Highlight a passage, add your interpretation, then find it across papers and copy it into your draft with a link to the original page.
 
-**Desktop · Zotero personal library · Read-only import**
+**Desktop · Zotero personal library · Read-only library access**
 
 [Install in Obsidian](https://community.obsidian.md/plugins/foliolark-papers) · [User guide](./USER_GUIDE.md) · [Desktop ZIP](https://github.com/zjgao-spin/boann/releases/latest) · [Report a problem](https://github.com/zjgao-spin/boann/issues)
 
@@ -10,7 +10,9 @@
 
 In Obsidian Desktop, go to **Settings → Community plugins → Browse**, search for **Boann**, then choose **Install** and **Enable**. If your directory still shows **FolioLark Papers**, it is the same plugin. Click the **open book** icon in the left ribbon and choose **Quick start**.
 
-![Double-click a Zotero attachment on Windows to open a PDF and reading note side by side in Obsidian.](./images/open.png)
+![Double-click a Zotero attachment to open a PDF and reading note side by side in Obsidian.](./images/open.png)
+
+**From Zotero on Mac** · Quit Zotero. Choose **Settings → Boann → Zotero → Open from Zotero → Set up → Open Script Editor**. Review the script and press **⌘R** once. Boann switches Zotero’s PDF reader automatically. Reopen Zotero and double-click a downloaded PDF. [Mac setup and restore](./USER_GUIDE.md#open-from-zotero-on-mac)
 
 **From Zotero on Windows** · Set up the [optional PDF launcher](./windows/README.md) once, then double-click an attachment in Zotero.
 
@@ -31,6 +33,14 @@ In Obsidian Desktop, go to **Settings → Community plugins → Browse**, search
 **Jump back to the source.** In Live Preview or Reading view, click the rendered highlight card or its page number. The matching PDF opens alongside the note or comes forward in its existing window. A short pulse marks the passage, even on the current page. If coordinates are missing, the link returns to the page. Modifier-clicks keep their normal behavior.
 
 Choose **Continue reading** for papers already in this vault, even when Zotero is closed. Click a local highlight to revise its color or note. If you edited a generated passage in Markdown, continue editing there so the plugin can preserve your changes.
+
+## Preview references without losing your place
+
+Click **[12]** in a PDF to see its bibliography entry beside the text. Click **[3–5, 8]** to see references 3, 4, 5 and 8 together. Boann also recognizes adjacent brackets and linked superscript lists. For longer groups, use **Next** and **Previous** to browse five entries at a time.
+
+Choose **Copy reference** to copy an individual entry or **Open page** to jump to the bibliography. Press **Esc** to dismiss the card. If the text boundary is unclear, Boann shows the original page in the card.
+
+Previews come from the current PDF and work offline. For selectable bracketed citations without links, Boann looks for numbered entries in the final 16 pages. Scans and unusual numbering may prevent a match.
 
 ## Write with sources
 
@@ -58,7 +68,9 @@ Click marked text in the PDF or use **Browse highlights**. The list also works f
 
 ## Reading preferences
 
-Choose **Settings** from the open book menu or go to **Settings → Boann**. Under **Reading**, choose whether the reading note or PDF gets focus first. Set a default category for new notes, or pick a color as you highlight. Under **Zotero**, use **Check connection** to test the local API.
+Open **Settings → Boann → Reading**. Highlights now default to **22% opacity** so the text stays easy to read. Lower **Highlight opacity** for a lighter touch or set it to **36%** for the previous look. Turn off **Reference preview** if you prefer links to open directly.
+
+You can also choose whether the note or PDF gets focus first and set a default category for new notes. Under **Zotero**, use **Check connection** to test the local API.
 
 ## How import works
 
@@ -78,11 +90,13 @@ The [optional Windows helper](./windows/README.md) in the source repository open
 
 There is no plugin account, payment, analytics or cloud backend. Search creates no persistent index. **Copy with source** writes the selected excerpt, comment and vault-relative PDF link to your system clipboard. Check for private comments before sharing. Network requests are read-only GET requests to Zotero Desktop on 127.0.0.1 port 23119 using system curl. The plugin reads personal-library attachment metadata, requests file locations, reads selected PDF files outside the vault to copy them, and imports annotations. It does not request API credentials or contact an AI service. Your own vault sync provider may upload the resulting files.
 
+**Optional Mac setup** opens a temporary local script in Script Editor. Running it exports a reader to your user Applications folder. With Zotero closed, Boann checks the default profile under ~/Library/Application Support/Zotero, saves only the previous PDF reader preference in .boann-pdf-reader.json and updates that preference in prefs.js. It leaves the system PDF default and Zotero library untouched. To undo, quit Zotero and use **Set up → Restore** before removing Boann. Each open passes a random ID to Obsidian. A private file in ~/Library/Caches/Boann holds the selected PDF path until read. Abandoned requests expire after five minutes and are cleared on the next open in that vault.
+
 Before updating or uninstalling, back up your PDFs, notes and the `.obsidian/plugins/foliolark-papers/annotations/` folder. This folder contains excerpts, comments and page coordinates. Keep the folder private. If location data goes missing, **Sync annotations** can rebuild matching Zotero entries. Restore local entries from a backup.
 
 ## Limits and troubleshooting
 
-- Windows is the primary test platform. macOS and Linux need /usr/bin/curl and have not been tested. Mobile, group libraries, OCR and freehand drawings are outside this beta.
+- Windows is the primary desktop test platform. Automated macOS tests cover the reader export, simulated file opens and preference changes in temporary profiles. Full Mac desktop integration and Linux remain unverified. Mobile, group libraries, OCR and freehand drawings are outside this beta.
 - A scanned PDF needs selectable text for highlighting. A page link still works without it.
 - If the picker is empty, check that Zotero is open and PDF files are available locally. Linked folders on network shares are unsupported.
 - Highlight overlays use internal PDF viewer APIs that can change between Obsidian releases. Markdown notes remain readable without the plugin.

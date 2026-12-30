@@ -956,6 +956,21 @@ module.exports = class ReadingDesk extends Plugin {
       const data = await fs.readFile(path).catch(unavailable)
       if (!data.subarray(0, 1024).includes(Buffer.from('%PDF-')))
         throw Error('The attachment is not a PDF.')
+      // A linked attachment or an offline Mac may lack a confirmed item key.
+      // Reuse an existing picker import only on an unambiguous byte match.
+      if (!key && v.readBinary) {
+        const candidates = this.savedPDFs().filter(
+          (f) =>
+            f.basename.slice(0, -15).normalize() ===
+              full.slice(0, 105).trimEnd().normalize() &&
+            f.stat.size === data.length,
+        )
+        if (candidates.length === 1) {
+          const original = await v.readBinary(candidates[0])
+          if (Buffer.from(original).equals(data))
+            return this.show(candidates[0].basename.slice(-12))
+        }
+      }
       for (const dir of ['02 Literature', folder, folder + '/PDF'])
         if (!v.getAbstractFileByPath(dir)) await v.createFolder(dir)
       await v.createBinary(

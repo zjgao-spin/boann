@@ -87,6 +87,36 @@ test('Zotero attachment keys are used only when the local API confirms the exact
     ['ABCD1234', undefined, undefined],
   )
 })
+test('A picker import can be reopened offline, but a different file of the same name and size stays separate', async (t) => {
+  const { inbox } = fixture(t)
+  fs.mkdirSync(inbox)
+  const filename = path.join(inbox, 'Sample.pdf')
+  const data = Buffer.from('%PDF-1.6\nsample A')
+  fs.writeFileSync(filename, data)
+  const desk = Object.create(Desk.prototype)
+  const id = paperID('ABCDEF12')
+  const old = {
+    parent: { path: '02 Literature/Zotero/PDF' },
+    basename: 'Sample - ' + id,
+    name: 'Sample - ' + id + '.pdf',
+    stat: { size: data.length },
+  }
+  let writes = 0
+  desk.app = {
+    vault: {
+      getFiles: () => [old],
+      getAbstractFileByPath: (p) => !p.endsWith('.pdf'),
+      readBinary: async () => data,
+      createBinary: async () => writes++,
+    },
+  }
+  desk.show = async (id) => id
+  assert.equal(await desk.openMacPDF(filename), id)
+  assert.equal(writes, 0)
+  fs.writeFileSync(filename, '%PDF-1.6\nsample B')
+  assert.equal(await desk.openMacPDF(filename), diskID(filename))
+  assert.equal(writes, 1)
+})
 test('Two Mac opens and a subsequent library import reuse one saved PDF', async (t) => {
   const { inbox } = fixture(t)
   fs.mkdirSync(inbox)

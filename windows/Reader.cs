@@ -14,6 +14,13 @@ class Reader {
  var root=File.ReadAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"vault.txt")).Trim();
  if(!Path.IsPathRooted(root)||root.StartsWith(@"\\"))throw new Exception("Choose a local vault.");
  if(!Directory.Exists(Path.Combine(root,".obsidian")))throw new Exception("The configured vault is unavailable.");
+ var config=Path.Combine(root,".obsidian");
+ var plugins=Path.Combine(config,"community-plugins.json");
+ var plugin=Path.Combine(config,"plugins","foliolark-papers");
+ if(!File.Exists(Path.Combine(plugin,"main.js")) || !File.Exists(Path.Combine(plugin,"manifest.json")))
+     throw new Exception("Boann is missing from the selected vault. Open Obsidian > Settings > Community plugins > Browse, install Boann and enable it. Your existing PDFs and notes will stay in place.");
+ if(!File.Exists(plugins) || !File.ReadAllText(plugins).Contains("\"foliolark-papers\""))
+     throw new Exception("Enable Boann in Obsidian > Settings > Community plugins, then open this attachment again.");
  var dir=Path.Combine(root,@"02 Literature\Zotero\PDF");
  Directory.CreateDirectory(dir);
  string id;
