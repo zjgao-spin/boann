@@ -91,19 +91,73 @@ function macScripts(target, nonce) {
   return { reader, setup }
 }
 
+async function verifyMacReader(target) {
+  const fs = require('fs').promises
+  const path = require('path')
+  const read = (tool, args) =>
+    new Promise((resolve, reject) =>
+      require('child_process').execFile(
+        tool,
+        args,
+        { timeout: 8000 },
+        (error, output) => (error ? reject(error) : resolve(output.trim())),
+      ),
+    )
+  const root = path.join(target.reader, 'Contents')
+  const bundle = await fs.lstat(target.reader)
+  const invalid = () =>
+    Error(
+      'This app does not match your Boann reader. Check the exported app and try again.',
+    )
+  if (!bundle.isDirectory() || bundle.uid !== process.getuid()) throw invalid()
+  const name = await read('/usr/bin/plutil', [
+    '-extract',
+    'CFBundleExecutable',
+    'raw',
+    '-o',
+    '-',
+    path.join(root, 'Info.plist'),
+  ])
+  if (!/^(droplet|applet)$/.test(name)) throw invalid()
+  const executable = path.join(root, 'MacOS', name)
+  if (!(await fs.lstat(executable)).isFile()) throw invalid()
+  await fs.access(executable, require('fs').constants.X_OK)
+  const source = await read('/usr/bin/osadecompile', [
+    path.join(root, 'Resources', 'Scripts', 'main.scpt'),
+  ])
+  if (
+    !source.includes(target.url + '&macPDF=') ||
+    !source.includes('/usr/bin/uuidgen') ||
+    !/on open /i.test(source)
+  )
+    throw invalid()
+  return executable
+}
+
+const macToken = /^[0-9A-F]{8}(?:-[0-9A-F]{4}){3}-[0-9A-F]{12}$/i
 async function readMacRequest(target, token, now = Date.now()) {
   const fs = require('fs').promises
   const path = require('path')
   const error = () =>
     Error('This request expired. Double-click the PDF in Zotero again.')
-  if (
-    typeof token !== 'string' ||
-    !/^[0-9A-F]{8}(?:-[0-9A-F]{4}){3}-[0-9A-F]{12}$/i.test(token)
-  )
-    throw error()
+  if (typeof token !== 'string' || !macToken.test(token)) throw error()
   const dir = await fs.lstat(target.inbox)
   if (!dir.isDirectory() || dir.uid !== process.getuid() || dir.mode & 0o077)
     throw error()
+  // Clear only abandoned private tickets belonging to this user and vault.
+  for (const name of await fs.readdir(target.inbox)) {
+    if (!macToken.test(name) || name === token) continue
+    const file = path.join(target.inbox, name)
+    const info = await fs.lstat(file).catch(() => null)
+    if (
+      info?.isFile() &&
+      info.nlink === 1 &&
+      info.uid === dir.uid &&
+      !(info.mode & 0o077) &&
+      now - info.mtimeMs > 300000
+    )
+      await fs.unlink(file).catch(() => {})
+  }
   const request = path.join(target.inbox, token)
   const stat = await fs.lstat(request)
   if (
@@ -677,15 +731,10 @@ module.exports = class ReadingDesk extends Plugin {
     pending.busy = true
     let message
     try {
-      const { reader } = macTarget(this.app)
-      const fs = require('fs').promises
-      if (!(await fs.lstat(reader)).isDirectory())
-        throw Error('Reader unavailable. Try setup again.')
-      await fs.access(
-        require('path').join(reader, 'Contents', 'MacOS', 'applet'),
-        require('fs').constants.X_OK,
-      )
-      await macReaderPreference('connect', reader)
+      const target = macTarget(this.app)
+      await verifyMacReader(target)
+      if (this.macPending !== pending || this.marks.dead) return
+      await macReaderPreference('connect', target.reader)
       this.macPending = null
       message =
         'Zotero connected. Reopen Zotero and double-click a PDF attachment.'

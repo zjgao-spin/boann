@@ -25,7 +25,7 @@ const sandbox = {
 }
 vm.runInNewContext(
   source +
-    '\nmodule.exports={Desk:module.exports,macScripts,macTarget,readMacRequest,paperID,diskID}',
+    '\nmodule.exports={Desk:module.exports,macScripts,macTarget,readMacRequest,verifyMacReader,paperID,diskID}',
   sandbox,
 )
 const { Desk, macScripts, macTarget, readMacRequest, paperID, diskID } =
@@ -151,7 +151,13 @@ test(
       }).trim()
     const setup = scripts.setup.replace('\nopen location ', '\nreturn ')
     assert.equal(run(setup), target.url + '&macSetup=testnonce')
-    const executable = path.join(target.reader, 'Contents/MacOS/applet')
+    const executable = await sandbox.module.exports.verifyMacReader(target)
+    await assert.rejects(
+      sandbox.module.exports.verifyMacReader({
+        ...target,
+        url: 'obsidian://foliolark-papers?vault=Other',
+      }),
+    )
     fs.accessSync(executable, fs.constants.X_OK)
     const stamp = fs.statSync(executable).mtimeMs
     run(setup)
