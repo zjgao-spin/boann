@@ -1260,6 +1260,11 @@ class Comment extends Modal {
 }
 // Reference links in a PDF use named destinations rather than web URLs.
 // Restrict interception to bibliographic names or an actual bracketed number.
+function nonReferenceLink(href) {
+  return /^#(?:page=|(?:.*[._:-])?(?:fig(?:ure)?|tbl|table|tab|sec(?:tion)?|eq(?:uation)?|appendix|footnote|fn)[._:-]?\d)/i.test(
+    href,
+  )
+}
 function citationKey(href) {
   if (typeof href !== 'string' || !href.startsWith('#')) return null
   let name
@@ -1268,7 +1273,13 @@ function citationKey(href) {
   } catch {
     return null
   }
-  if (!name || /^(?:page=|https?:|\[)/i.test(name)) return null
+  if (
+    !name ||
+    /^(?:page=|https?:|\[)/i.test(name) ||
+    nonReferenceLink('#' + name) ||
+    /^(?:fig(?:ure)?|table|section|eq(?:uation)?)[._:-]/i.test(name)
+  )
+    return null
   const match = name.match(
     /(?:^|[._:-])(?:bib(?:ref|item|id)?|bibr|cite|cit|ref(?:erence)?|CR|bb|r|b)[._:-]?(\d{1,6})$/i,
   )
@@ -1316,7 +1327,7 @@ function referenceItems(viewport, items) {
     const h = Math.abs(item.height) || 10
     if (![x, y, h, item.width].every(Number.isFinite)) continue
     const label = text.match(
-      /^(?:\[\s*(\d{1,4})\s*\]|\(?(\d{1,4})[.)](?=\s|$)|(\d{1,4})$)/,
+      /^(?:[\[［]\s*(\d{1,4})\s*[\]］]|\(?(\d{1,4})[.)](?=\s|\p{Lu}|$)|(\d{1,4})$)/u,
     )
     result.push({
       x,
@@ -1324,96 +1335,225 @@ function referenceItems(viewport, items) {
       h,
       w: item.width,
       text,
+      spaceBefore: /^\s/.test(item.str),
+      spaceAfter: /\s$/.test(item.str),
       number: label ? Number(label[1] || label[2] || label[3]) : null,
+    })
+  }
+  // Some text layers split "[", the digits and "]" into separate glyphs.
+  for (let i = result.length - 3; i >= 0; i--) {
+    const a = result[i],
+      b = result[i + 1],
+      c = result[i + 2]
+    if (
+      !/^[\[［]$/.test(a.text) ||
+      !/^\d{1,4}$/.test(b.text) ||
+      !/^[\]］]/.test(c.text)
+    )
+      continue
+    if (
+      [b, c].some((t) => Math.abs(t.y - a.y) > a.h * 0.4) ||
+      b.x < a.x ||
+      c.x < b.x ||
+      c.x - a.x > a.h * 4
+    )
+      continue
+    result.splice(i, 3, {
+      ...a,
+      number: Number(b.text),
+      text: a.text + b.text + c.text,
+      w: c.x + c.w - a.x,
+      spaceAfter: c.spaceAfter,
     })
   }
   return result
 }
 
-// Stop at the next label in the same column. When a boundary is uncertain
-// use a visual crop instead of guessing where a citation ends.
-function referenceEntry(items, point, number, width) {
-  const labels = items.filter((t) => t.number && t.number < 10000)
-  const close = (t) =>
-    !point ||
-    (Math.abs(t.y - point.y) <= t.h * 2.2 &&
-      (point.x == null || Math.abs(t.x - point.x) <= Math.max(36, t.h * 4)))
-  const candidates = labels.filter(
-    (t) => close(t) && (!number || t.number === number),
-  )
-  if (!candidates.length) return null
-  if (point)
-    candidates.sort((a, b) => Math.abs(a.y - point.y) - Math.abs(b.y - point.y))
-  for (const start of candidates) {
-    const aligned = (t) => Math.abs(t.x - start.x) < Math.max(9, start.h * 1.4)
-    const next = labels
-      .filter(
-        (t) =>
-          aligned(t) &&
-          t.number === start.number + 1 &&
-          t.y > start.y + start.h * 0.6,
-      )
-      .sort((a, b) => a.y - b.y)[0]
-    const prior = labels.some(
-      (t) =>
-        aligned(t) &&
-        t.number === start.number - 1 &&
-        t.y < start.y - start.h * 0.6,
-    )
-    if (!point && !prior && !next) continue
-    const marker = { x: start.x, y: start.y, number: start.number }
-    if (!next || next.y - start.y > start.h * 18) return marker
-    const column = labels.filter(
-      (t) =>
-        t.x > start.x + width * 0.28 &&
-        t.x < start.x + width * 0.65 &&
-        t.number > start.number &&
-        Math.abs(t.h - start.h) < 3,
-    )
-    const edge = column.length
-      ? Math.min(...column.map((t) => t.x)) - 2
-      : start.x < width * 0.27 &&
-          items.some(
-            (t) =>
-              t.x > width * 0.49 && t.x < width * 0.63 && t.w > width * 0.23,
-          )
-        ? width * 0.5
-        : width
-    const fragments = items.filter(
-      (t) =>
-        t.x >= start.x - 2 &&
-        t.x < edge &&
-        t.y >= start.y - start.h * 0.42 &&
-        t.y < next.y - start.h * 0.5,
-    )
-    // If an apparent column break cuts through a line, show the source image.
-    if (fragments.some((t) => t.x + t.w > edge + 4)) return marker
-    const lines = []
-    for (const part of fragments.sort((a, b) => a.y - b.y)) {
-      if (!lines.length || part.y - lines.at(-1)[0].y > start.h * 0.45)
-        lines.push([])
-      lines.at(-1).push(part)
-    }
-    const text = lines
-      .map((line) => {
-        let value = '',
-          right = -Infinity
-        for (const t of line.sort((a, b) => a.x - b.x)) {
-          if (value && t.x - right > start.h * 0.12) value += ' '
-          value += t.text
-          right = t.x + t.w
-        }
-        return value
-      })
-      .join('\n')
-      .replace(/^(?:\[\s*\d{1,4}\s*\]|\(?\d{1,4}[.)]?)[ \t]*/, '')
-      .replace(/(\p{Ll})-\n(\p{Ll})/gu, '$1$2')
-      .replace(/\s+/g, ' ')
-      .trim()
-    if (text.length < 16 || text.length > 2000) return marker
-    return { ...marker, text }
+// A PDF destination often points to the page margin, even for right-column
+// references. A matching printed label in a consecutive series is stronger
+// evidence than an approximate destination. Keep geometry for URL matching.
+function referenceLines(parts, h) {
+  const rows = []
+  for (const t of parts.sort((a, b) => a.y - b.y)) {
+    if (!rows.length || t.y - rows.at(-1)[0].y > h * 0.46) rows.push([])
+    rows.at(-1).push(t)
   }
-  return null
+  return rows.map((row) => {
+    let text = '',
+      last
+    for (const t of row.sort((a, b) => a.x - b.x)) {
+      if (
+        last &&
+        (t.spaceBefore || last.spaceAfter || t.x - last.x - last.w > h * 0.12)
+      )
+        text += ' '
+      text += t.text
+      last = t
+    }
+    return {
+      text,
+      left: row[0].x,
+      right: Math.max(...row.map((t) => t.x + t.w)),
+      y: row[0].y,
+      h: Math.max(...row.map((t) => t.h)),
+    }
+  })
+}
+function referenceEntry(items, point, number, width, following, height = 0) {
+  const labels = items.filter((t) => t.number && t.number < 10000)
+  const near = (t) =>
+    point &&
+    Math.abs(t.y - point.y) <= t.h * 2.2 &&
+    (point.x == null || Math.abs(t.x - point.x) <= Math.max(36, t.h * 4))
+  const sameColumn = (a, b) =>
+    Math.abs(a.x - b.x) < Math.max(9, a.h * 1.4) &&
+    Math.abs(a.h - b.h) < a.h * 0.35
+  const sequence = (t) =>
+    labels.some(
+      (u) =>
+        sameColumn(t, u) &&
+        Math.abs(u.number - t.number) === 1 &&
+        (u.y - t.y) * (u.number - t.number) > t.h * 0.6,
+    )
+  const candidates = labels
+    .filter((t) => (number ? t.number === number : near(t)))
+    .filter((t) => near(t) || sequence(t))
+    .sort(
+      (a, b) =>
+        Number(sequence(b)) - Number(sequence(a)) ||
+        (point ? Math.abs(a.y - point.y) - Math.abs(b.y - point.y) : 0),
+    )
+  if (!candidates.length) return null
+  const start = candidates[0],
+    h = start.h
+  if (candidates.length > 1 && !near(start) && sequence(candidates[1]))
+    return null
+  const marker = { x: start.x, y: start.y, number: start.number }
+  const aligned = (t) => sameColumn(t, start)
+  const next = labels
+    .filter(
+      (t) =>
+        aligned(t) && t.number === start.number + 1 && t.y > start.y + h * 0.6,
+    )
+    .sort((a, b) => a.y - b.y)[0]
+  const other = labels.filter(
+    (t) =>
+      t.x > start.x + width * 0.28 &&
+      t.x < start.x + width * 0.65 &&
+      // A running page number or an isolated publication year is not
+      // evidence that a second column starts here.
+      t.x < width * 0.8 &&
+      (!/^\d+$/.test(t.text) || sequence(t)) &&
+      t.number > start.number &&
+      Math.abs(t.h - h) < h * 0.35,
+  )
+  const edge = other.length
+    ? Math.min(...other.map((t) => t.x)) - 2
+    : start.x < width * 0.27 &&
+        items.some(
+          (t) => t.x > width * 0.49 && t.x < width * 0.63 && t.w > width * 0.23,
+        )
+      ? width * 0.5
+      : width
+  marker.right = edge
+  if (next && next.y - start.y > h * 18) return marker
+  const fragments = items.filter(
+    (t) =>
+      t.x >= start.x - 2 &&
+      t.x < edge &&
+      t.y >= start.y - h * 0.42 &&
+      t.y < (next ? next.y - h * 0.5 : start.y + h * 18),
+  )
+  const lines = []
+  for (const row of referenceLines(fragments, h)) {
+    // Avoid running footers and the next section after the bibliography.
+    if (
+      lines.length &&
+      (row.y - lines.at(-1).y > h * 1.95 || row.h > h * 1.35)
+    ) {
+      if (next) return marker
+      break
+    }
+    if (
+      row.right > edge + 4 ||
+      (lines.length && /^\[\s*\d{1,4}\s*\]/.test(row.text))
+    )
+      return marker
+    lines.push(row)
+  }
+  if (!lines.length) return marker
+  marker.bottom = lines.at(-1).y + h * 0.45
+  if (!next) {
+    if (!sequence(start)) return marker
+    // At the foot of a column the rest may precede the next label in
+    // the following column or on the following page. Follow one boundary.
+    const adjacent = other.find((t) => t.number === start.number + 1)
+    const after =
+      adjacent || following?.items.find((t) => t.number === start.number + 1)
+    if (
+      !adjacent &&
+      following === undefined &&
+      height &&
+      lines.at(-1).y > height * 0.68
+    )
+      return { ...marker, needsNext: true }
+    if (after && Math.abs(after.h - h) < h * 0.35) {
+      const source = adjacent ? items : following.items
+      const w = adjacent ? width : following.vp.width
+      const right =
+        after.x < w * 0.28 &&
+        source.some((t) => t.number > after.number && t.x > w * 0.47)
+          ? w * 0.5
+          : w
+      const above = referenceLines(
+        source.filter(
+          (t) =>
+            t.x >= after.x - 2 &&
+            t.x < right &&
+            t.y < after.y - h * 0.5 &&
+            t.y > after.y - h * 14,
+        ),
+        h,
+      )
+      let y = after.y
+      const continuation = []
+      for (const line of above.reverse()) {
+        if (y - line.y > h * 1.95 || line.h < h * 0.78 || line.h > h * 1.25)
+          break
+        if (
+          line.left < after.x + h * 0.4 ||
+          line.left > after.x + h * 5 ||
+          line.right > right + 4 ||
+          /^\[\d+\]/.test(line.text)
+        )
+          return marker
+        continuation.unshift({ ...line, nextPage: !adjacent })
+        y = line.y
+      }
+      lines.push(...continuation)
+    }
+    // Without a following label require a complete final line, so an
+    // interrupted title is never offered as a copyable citation.
+    if (
+      !after &&
+      (other.length ||
+        !/[.。!?)](?:["'”’\]]*)$|(?:10\.\d{4,9}\/|https?:\/\/)\S+$/i.test(
+          lines.at(-1).text,
+        ))
+    )
+      return marker
+  }
+  const raw = lines
+    .map((l) => l.text)
+    .join('\n')
+    .replace(/^(?:[\[［]\s*\d{1,4}\s*[\]］]|\(?\d{1,4}[.)]?)[ \t]*/, '')
+    .replace(/\u00ad\n?/g, '')
+  const text = raw
+    .replace(/(\p{Ll})-\n(\p{Ll})/gu, '$1$2')
+    .replace(/\s+/g, ' ')
+    .trim()
+  if (text.length < 16 || text.length > 2400) return marker
+  return { ...marker, raw, text, lines }
 }
 
 // Normalize one character at a time so the offsets still refer to PDF.js
@@ -1466,7 +1606,7 @@ function citationGroups(text, bare = false) {
 // A single link can cover an entire superscript like 3–5 but point only to
 // entry 3. Reassemble the printed text, including punctuation split across
 // spans, and test the actual glyph bounds rather than the whole line.
-function printedCitation(doc, page, event, link, key) {
+function printedCitation(doc, page, event, link, key, selection = {}) {
   const box = link?.getBoundingClientRect()
   if (link && (!box.width || !box.height)) return null
   const x = event.clientX,
@@ -1508,9 +1648,13 @@ function printedCitation(doc, page, event, link, key) {
   }
   let i = 0
   for (const hit of citationGroups(text, !!key)) {
-    if (key?.number && !hit.numbers.includes(key.number)) continue
     const bare = !/[\[［]/.test(text[hit.index])
-    if (bare && hit.numbers.length === 1) continue
+    if (
+      bare &&
+      (hit.numbers.length === 1 ||
+        (key?.number && !hit.numbers.includes(key.number)))
+    )
+      continue
     while (runs[i + 1]?.start <= hit.index) i++
     let overlaps = false,
       previous
@@ -1542,12 +1686,44 @@ function printedCitation(doc, page, event, link, key) {
           y >= r.top - 1 &&
           y <= r.bottom + 1
     }
-    if (overlaps) return hit.numbers
+    if (!overlaps) continue
+    // A link can span the entire group, or just one glyph. Select the
+    // number actually clicked, even if its destination targets the first.
+    if (hit.numbers.length > 1) {
+      const flat = text
+        .slice(hit.index, hit.end)
+        .replace(/[⁰¹²³⁴⁵⁶⁷⁸⁹]/g, (c) => String('⁰¹²³⁴⁵⁶⁷⁸⁹'.indexOf(c)))
+        .replace(/[０-９]/g, (c) => String(c.charCodeAt(0) - 0xff10))
+      let j = i
+      for (const token of flat.matchAll(/\d+/g)) {
+        const begin = token.index + hit.index,
+          end = begin + token[0].length
+        while (runs[j + 1]?.start <= begin) j++
+        const first = runs[j],
+          rg = doc.createRange()
+        rg.setStart(first.node, begin - first.start)
+        while (runs[j + 1]?.start < end) j++
+        rg.setEnd(runs[j].node, end - runs[j].start)
+        const box = rg.getBoundingClientRect()
+        if (
+          x >= box.left - 1 &&
+          x <= box.right + 1 &&
+          y >= box.top - 2 &&
+          y <= box.bottom + 2
+        ) {
+          selection.number = Number(token[0])
+          break
+        }
+      }
+    }
+    return hit.numbers
   }
   return null
 }
 
 function referenceMembers(numbers, key, link) {
+  if (key?.number && !numbers.includes(key.number))
+    key = { name: key.name, number: null }
   return numbers.map((number) => {
     // An anonymous link may cover the last digit or the whole group. Only
     // reuse it if there is exactly one candidate.
@@ -1565,6 +1741,130 @@ function referenceMembers(numbers, key, link) {
       : undefined
     return { number, name }
   })
+}
+
+// Only parse identifiers and URLs actually present in this entry. No lookup.
+function referenceLinks(text, urls = []) {
+  const links = new Map()
+  const add = (label, href) => {
+    if (!links.has(label)) links.set(label, { label, href })
+  }
+  const trim = (s) => {
+    s = s.replace(/[.,;:!?，。；：、]+$/u, '')
+    let extra = s.split(')').length - s.split('(').length
+    while (extra-- > 0 && s.endsWith(')')) s = s.slice(0, -1)
+    return s
+  }
+  const doi = (s) => {
+    const id = trim(s)
+    if (/^10\.\d{4,9}\/(?=.*[a-z\d])[-.();/:_+a-z\d]+$/i.test(id))
+      add('DOI', 'https://doi.org/' + id)
+  }
+  const pubmed = (id) => {
+    if (/^[1-9]\d{0,8}$/.test(id))
+      add('PubMed', 'https://pubmed.ncbi.nlm.nih.gov/' + id + '/')
+  }
+  const arxiv = (id) => {
+    if (/^(?:\d{4}\.\d{4,5}|[a-z][a-z.-]*\/\d{7})(?:v[1-9]\d*)?$/i.test(id))
+      add('arXiv', 'https://arxiv.org/abs/' + id)
+  }
+  const visit = (raw) => {
+    if (
+      typeof raw !== 'string' ||
+      !/^https?:\/\//i.test(raw) ||
+      /[\s\\\x00-\x1f]/.test(raw) ||
+      raw.length > 2048
+    )
+      return
+    try {
+      const u = new URL(trim(raw))
+      const host = u.hostname.replace(/^www\./, '')
+      if (
+        u.username ||
+        u.password ||
+        u.port ||
+        !/\.[a-z]{2,}$/i.test(host) ||
+        /\.(?:localhost|local|internal)$/i.test(host)
+      )
+        return
+      const path = decodeURIComponent(u.pathname.slice(1))
+      if (host === 'doi.org' || host === 'dx.doi.org') return doi(path)
+      if (host === 'pubmed.ncbi.nlm.nih.gov')
+        return pubmed(path.replace(/\/$/, ''))
+      if (host === 'ncbi.nlm.nih.gov' && path.startsWith('pubmed/'))
+        return pubmed(path.split('/')[1])
+      if (host === 'arxiv.org' && /^(?:pdf|abs|html)\//.test(path))
+        return arxiv(path.slice(path.indexOf('/') + 1).replace(/\.pdf$/i, ''))
+      if (u.protocol !== 'https:') return
+      const publisher = path.match(
+        /(?:^|\/)doi\/(?:abs\/|full\/|pdf\/)?(10\.\d{4,9}\/.+)$/i,
+      )
+      if (publisher) doi(publisher[1])
+      for (const key of [...u.searchParams.keys()]) {
+        if (
+          /^(?:utm_.+|gclid|fbclid|msclkid|mc_[ce]id|referrer|tracking)$/i.test(
+            key,
+          )
+        )
+          u.searchParams.delete(key)
+      }
+      u.hash = ''
+      add('Source', u.href)
+    } catch {}
+  }
+  const body = String(text || '')
+    .replace(/[\u00ad\u200b]/g, '')
+    .replace(
+      /((?:10\.\d{4,9}\/|https?:\/\/)[^\s]*?[-/_:])[\t ]*\r?\n\s*(?=[a-z\d])/gi,
+      '$1',
+    )
+    .replace(
+      /(10\.\d{4,9}\/[-.();/:_+a-z\d]*[a-z\d])[\t ]*\r?\n\s*(?=\d)/gi,
+      '$1',
+    )
+    .replace(/\b[a-z][a-z\d+.-]*:\/\/[^\s<>"'\[\]]+/gi, (raw) => {
+      visit(raw)
+      return ' '
+    })
+  const printed = body.match(/\b10\.\d{4,9}\/\s*[-.();/:_+a-z\d]+/i)
+  if (printed) doi(printed[0].replace(/\s+/g, ''))
+  const pm = body.match(/\bPMID\s*[:#]?\s*(\d+)\b/i)
+  if (pm) pubmed(pm[1])
+  const preprint = body.match(/\barxiv\s*:\s*([a-z\d./-]+)/i)
+  if (preprint) arxiv(trim(preprint[1]))
+  for (const raw of urls) visit(raw)
+  return ['DOI', 'PubMed', 'arXiv', 'Source']
+    .map((key) => links.get(key))
+    .filter(Boolean)
+}
+
+// Match only web annotations inside the selected entry. The page may have
+// a second column of links on the very same baselines.
+function referenceURLs(lines, annotations, vp) {
+  const urls = []
+  if (!vp?.convertToViewportRectangle) return urls
+  for (const a of annotations || []) {
+    if (
+      a.subtype !== 'Link' ||
+      typeof a.url !== 'string' ||
+      a.rect?.length !== 4
+    )
+      continue
+    const [x1, y1, x2, y2] = vp.convertToViewportRectangle(a.rect)
+    const x = (x1 + x2) / 2,
+      y = (y1 + y2) / 2
+    if (
+      lines.some(
+        (t) =>
+          x >= t.left - 1 &&
+          x <= t.right + 1 &&
+          y >= t.y - t.h * 1.1 &&
+          y < t.y + t.h * 0.24,
+      )
+    )
+      urls.push(a.url)
+  }
+  return urls
 }
 
 class ReferencePreview {
@@ -1643,9 +1943,16 @@ class ReferencePreview {
     const pdf = this.marks.viewer(leaf)?.pdfDocument
     if (!pdf) return
     const href = link?.getAttribute('href')
-    if (link && !href?.startsWith('#')) return
+    if (
+      link &&
+      (!href?.startsWith('#') ||
+        nonReferenceLink(href) ||
+        /^#(?:fig(?:ure)?|table|section|eq(?:uation)?)[._:-]/i.test(href))
+    )
+      return
     const key = citationKey(href)
-    const numbers = printedCitation(doc, page, event, link, key)
+    const selection = {}
+    const numbers = printedCitation(doc, page, event, link, key, selection)
     if (!key && !numbers) return
     const members = referenceMembers(numbers || [key.number], key, link)
     event.preventDefault()
@@ -1657,6 +1964,12 @@ class ReferencePreview {
       file: leaf.view.file,
       ...members[0],
       members,
+      selected: Math.max(
+        0,
+        members.findIndex(
+          (m) => m.number === (selection.number || key?.number),
+        ),
+      ),
       sourcePage: Number(page.dataset.pageNumber),
       x: event.clientX,
       y: event.clientY,
@@ -1666,14 +1979,26 @@ class ReferencePreview {
     if (s.group) s = s.group
     const { innerWidth: w, innerHeight: h } = s.doc.defaultView
     const pane = s.leaf.view.containerEl.getBoundingClientRect()
-    const width = s.el.offsetWidth,
-      height = s.el.offsetHeight
-    const right = pane.right - width - 16,
-      left = pane.left + 16
-    const x = s.x > right - 18 && s.x - left > width + 18 ? left : right
-    let y = s.y - 48
-    if (s.x >= x - 10 && s.x <= x + width + 10)
-      y = s.y + height + 32 < h ? s.y + 18 : s.y - height - 18
+    const width = s.el.offsetWidth
+    const left = Math.max(10, pane.left + 12),
+      right = Math.min(w - 10, pane.right - 12) - width
+    let x = right
+    if (right < s.x + 20) {
+      if (left + width < s.x - 20) x = left
+      else if (w - pane.right >= width + 22) x = pane.right + 10
+      else if (pane.left >= width + 22) x = pane.left - width - 10
+      else x = Math.max(10, (pane.left + pane.right - width) / 2)
+    }
+    const inline = s.x >= x - 16 && s.x <= x + width + 16
+    const below = h - s.y - 30,
+      above = s.y - 30
+    s.el.style.maxHeight = (inline ? Math.max(below, above) : h - 24) + 'px'
+    const height = s.el.offsetHeight
+    const y = inline
+      ? below >= above
+        ? s.y + 18
+        : s.y - height - 18
+      : s.y - 48
     s.el.style.left = Math.max(10, Math.min(w - width - 10, x)) + 'px'
     s.el.style.top = Math.max(10, Math.min(h - height - 10, y)) + 'px'
   }
@@ -1695,58 +2020,72 @@ class ReferencePreview {
     require('obsidian').setIcon(close, 'x')
     close.onclick = () => this.close()
     if (s.members?.length > 1) {
-      s.label.setText('References')
-      s.pageLabel.setText(String(s.members.length))
       s.pages = new Map()
-      s.body = el.createDiv({
-        cls: 'boann-ref-list',
-        attr: { role: 'list', tabindex: '0', 'aria-label': 'Cited references' },
+      s.nav = el.createDiv({
+        cls: 'boann-ref-nav',
+        attr: { role: 'group', 'aria-label': 'Select a reference' },
       })
-      s.footer = el.createDiv('boann-ref-footer')
-      return this.showGroup(s, 0)
+      s.tabs = s.members.map((member, index) => {
+        const button = s.nav.createEl('button', {
+          text: String(member.number),
+          attr: { 'aria-label': 'Reference ' + member.number },
+        })
+        button.onclick = () => this.showGroup(s, index)
+        button.onkeydown = (e) => {
+          const next = {
+            ArrowLeft: index - 1,
+            ArrowRight: index + 1,
+            Home: 0,
+            End: s.members.length - 1,
+          }[e.key]
+          if (!s.tabs[next]) return
+          e.preventDefault()
+          e.stopPropagation()
+          this.showGroup(s, next)
+          s.tabs[next].focus({ preventScroll: true })
+        }
+        return button
+      })
+      s.panel = el.createDiv('boann-ref-panel')
+      return this.showGroup(s, s.selected || 0)
     }
     return this.showEntry(s, el)
   }
-  showGroup(s, start) {
-    if (!this.current(s)) return
-    for (const child of s.children || []) child.task?.cancel()
-    s.children = []
-    s.body.empty()
-    s.body.scrollTop = 0
-    const size = 5,
-      total = s.members.length
-    const members = s.members.slice(start, start + size)
-    if (total > size) {
-      if (!s.prev) {
-        s.prev = s.footer.createEl('button', { text: 'Previous' })
-        s.position = s.footer.createSpan({ attr: { 'aria-live': 'polite' } })
-        s.next = s.footer.createEl('button', { text: 'Next' })
-      }
-      s.position.setText(
-        start + 1 + '–' + (start + members.length) + ' of ' + total,
-      )
-      s.prev.disabled = start === 0
-      s.next.disabled = start + size >= total
-      s.prev.onclick = () => this.showGroup(s, start - size)
-      s.next.onclick = () => this.showGroup(s, start + size)
+  showGroup(s, index) {
+    if (!this.current(s) || !s.members[index]) return
+    if (s.children?.[0]?.number === s.members[index].number) return
+    for (const old of s.children || []) old.task?.cancel()
+    s.panel.empty()
+    s.selected = index
+    const { doc, leaf, file, pdf, sourcePage, label, pageLabel } = s
+    const child = {
+      doc,
+      leaf,
+      file,
+      pdf,
+      sourcePage,
+      label,
+      pageLabel,
+      ...s.members[index],
+      group: s,
     }
-    return Promise.all(
-      members.map((member) => {
-        const { doc, leaf, file, pdf, sourcePage } = s
-        const child = { doc, leaf, file, pdf, sourcePage, ...member, group: s }
-        s.children.push(child)
-        const row = s.body.createDiv({
-          cls: 'boann-ref-row',
-          attr: { role: 'listitem' },
-        })
-        const line = row.createDiv('boann-ref-meta')
-        child.label = line.createEl('strong', {
-          text: '[' + member.number + ']',
-        })
-        child.pageLabel = line.createSpan()
-        return this.showEntry(child, row)
-      }),
+    s.children = [child]
+    label.setText('Reference ' + child.number)
+    pageLabel.setText('')
+    s.tabs.forEach((button, i) => {
+      button.setAttribute('aria-pressed', String(i === index))
+      button.tabIndex = i === index ? 0 : -1
+    })
+    const tab = s.tabs[index]
+    if (
+      tab.offsetTop < s.nav.scrollTop ||
+      tab.offsetTop + tab.offsetHeight > s.nav.scrollTop + s.nav.clientHeight
     )
+      s.nav.scrollTop = Math.max(
+        0,
+        tab.offsetTop - (s.nav.clientHeight - tab.offsetHeight) / 2,
+      )
+    return this.showEntry(child, s.panel)
   }
   showEntry(s, el) {
     s.body = el.createDiv({
@@ -1794,87 +2133,178 @@ class ReferencePreview {
       items: content ? referenceItems(vp, content.items) : [],
     }
   }
+  async pageData(s, page) {
+    const root = s.group || s
+    const pages = root.pages || (root.pages = new Map())
+    if (!pages.has(page)) pages.set(page, this.readPage(root, page))
+    return pages.get(page)
+  }
+  async entryLinks(entry, data, following) {
+    const urls = []
+    for (const [page, nextPage] of [
+      [data, false],
+      [following, true],
+    ]) {
+      if (!page?.target?.getAnnotations) continue
+      const lines = entry.lines.filter((l) => !!l.nextPage === nextPage)
+      if (!lines.length) continue
+      try {
+        if (!page.links)
+          page.links = page.target.getAnnotations({ intent: 'display' })
+        urls.push(...referenceURLs(lines, await page.links, page.vp))
+      } catch {}
+    }
+    return referenceLinks(entry.raw, urls)
+  }
+  async findEntry(s, resolved) {
+    // Check the linked page first. If its label disagrees with the printed
+    // number, also look for a confirmed numbered sequence in the bibliography.
+    const last = s.pdf.numPages
+    const pages = new Set()
+    if (resolved) pages.add(resolved.page)
+    if (s.number)
+      for (let i = last; i >= Math.max(1, s.sourcePage, last - 15); i--)
+        pages.add(i)
+    let fallback
+    for (const page of pages) {
+      if (!this.current(s)) return
+      const data = await this.pageData(s, page).catch(() => null)
+      if (!this.current(s)) return
+      if (!data) continue
+      const { vp, items } = data
+      const direct = page === resolved?.page
+      const point = direct ? referencePoint(vp, resolved.dest) : null
+      let entry =
+        s.number || point
+          ? referenceEntry(
+              items,
+              point,
+              s.number,
+              vp.width,
+              undefined,
+              vp.height,
+            )
+          : null
+      let following
+      if (entry?.needsNext) {
+        following =
+          page < last
+            ? await this.pageData(s, page + 1).catch(() => null)
+            : null
+        if (!this.current(s)) return
+        entry = referenceEntry(
+          items,
+          point,
+          s.number,
+          vp.width,
+          following,
+          vp.height,
+        )
+      }
+      if (entry?.text) return { page, entry, data, following }
+      if (entry || (direct && !fallback))
+        fallback = { page, entry, data, point }
+      if (entry || (direct && !s.number)) break
+    }
+    return fallback
+  }
   async load(s) {
     const resolved =
       s.link || s.name ? await this.linked(s).catch(() => null) : null
     if (!this.current(s)) return
-    const last = s.pdf.numPages
-    // Only look at the final 16 pages on a plain-number click. No indexing
-    // at startup, no web lookup and no cross-document search.
-    const first = resolved?.page || last
-    const stop = resolved?.page || Math.max(1, s.sourcePage, last - 15)
-    for (let page = first; page >= stop && this.current(s); page--) {
-      // Share in-flight page reads within this card, including range members.
-      const cache = s.group?.pages
-      let pending = cache?.get(page)
-      if (!pending) {
-        pending = this.readPage(s.group || s, page)
-        cache?.set(page, pending)
-      }
-      const data = await pending
-      if (!this.current(s) || !data) return
-      const { target, vp, items } = data
-      const point = referencePoint(vp, resolved?.dest)
-      const entry =
-        (s.number || point) && referenceEntry(items, point, s.number, vp.width)
-      if (!resolved && !entry) continue
-      s.pageLabel.setText('p. ' + page)
-      if (entry?.number && !s.group)
-        s.label.setText('Reference ' + entry.number)
-      s.body.empty()
-      const go = s.footer.createEl('button', {
-        text: 'Open page',
-        cls: 'boann-ref-go',
-      })
-      if (s.group)
-        go.setAttribute('aria-label', 'Open page for reference ' + s.number)
-      go.onclick = () => {
-        if (!this.current(s)) return this.close()
-        this.close()
-        const viewer = this.marks.viewer(s.leaf)
-        if (resolved)
-          viewer.scrollPageIntoView({
-            pageNumber: page,
-            destArray: resolved.dest,
-          })
-        else {
-          const [x, y] = vp.convertToPdfPoint(
-            Math.max(0, entry.x - 6),
-            Math.max(0, entry.y - 20),
-          )
-          viewer.scrollPageIntoView({
-            pageNumber: page,
-            destArray: [null, { name: 'XYZ' }, x, y, null],
-          })
-        }
-      }
-      if (entry?.text) {
-        s.body.setText(entry.text)
-        const copy = s.footer.createEl('button', { text: 'Copy reference' })
-        if (s.group)
-          copy.setAttribute('aria-label', 'Copy reference ' + s.number)
-        copy.onclick = async () => {
-          try {
-            await s.doc.defaultView.navigator.clipboard.writeText(entry.text)
-            copy.setText('Copied')
-          } catch {
-            new Notice('Select the reference text to copy it manually.')
-          }
-        }
-      } else {
-        await this.pagePreview(s, target, vp, entry || point)
-      }
-      if (this.current(s)) this.place(s)
-      return
-    }
-    if (this.current(s)) {
+    const match = await this.findEntry(s, resolved)
+    if (!this.current(s)) return
+    if (!match) {
       s.body.setText(
-        s.group
-          ? 'No match in the last 16 pages.'
-          : 'No matching reference found in the last 16 pages. Check the bibliography or use the original link with preview off.',
+        'No matching entry in the last 16 pages. Check the bibliography for this number.',
       )
       this.place(s)
+      return
     }
+    const { page, entry, data, following, point } = match
+    const { target, vp } = data
+    const spans = entry?.lines?.some((l) => l.nextPage)
+    s.pageLabel.setText(spans ? 'pp. ' + page + '–' + (page + 1) : 'p. ' + page)
+    if (entry?.number) s.label?.setText('Reference ' + entry.number)
+    s.body.empty()
+    const go = s.footer.createEl('button', {
+      text: 'Open page',
+      cls: 'boann-ref-go',
+    })
+    go.onclick = () => {
+      if (!this.current(s)) return
+      this.close()
+      const viewer = this.marks.viewer(s.leaf)
+      if (!entry && resolved)
+        viewer.scrollPageIntoView({
+          pageNumber: page,
+          destArray: resolved.dest,
+        })
+      else {
+        const [x, y] = vp.convertToPdfPoint(
+          Math.max(0, entry.x - 6),
+          Math.max(0, entry.y - 20),
+        )
+        viewer.scrollPageIntoView({
+          pageNumber: page,
+          destArray: [null, { name: 'XYZ' }, x, y, null],
+        })
+      }
+    }
+    if (entry?.text) {
+      s.body.setText(entry.text)
+      const copy = s.footer.createEl('button', { text: 'Copy reference' })
+      copy.onclick = async () => {
+        try {
+          await s.doc.defaultView.navigator.clipboard.writeText(entry.text)
+          copy.setText('Copied')
+        } catch {
+          new Notice('Select the reference text to copy it manually.')
+        }
+      }
+      this.place(s)
+      const links = await this.entryLinks(entry, data, following)
+      if (!this.current(s)) return
+      if (links.length) {
+        const row = s.body.createDiv('boann-ref-links')
+        for (const { label, href } of links) {
+          const host = new URL(href).hostname
+          row.createEl('a', {
+            text: label === 'Source' ? host : label,
+            attr: {
+              href,
+              target: '_blank',
+              rel: 'noopener noreferrer',
+              title: href,
+              'aria-label': 'Open ' + label + ' on ' + host,
+            },
+          })
+        }
+      }
+    } else {
+      // Do not allocate or stack full-page canvases automatically.
+      s.body.setText(
+        'Could not isolate this reference as text. View the source here without leaving your page.',
+      )
+      const view = s.footer.createEl('button', { text: 'View source' })
+      view.onclick = async () => {
+        if (!this.current(s) || view.disabled) return
+        view.disabled = true
+        s.body.empty()
+        try {
+          await this.pagePreview(s, target, vp, entry || point)
+          if (this.current(s)) view.remove()
+        } catch {
+          if (!this.current(s)) return
+          s.body.setText(
+            'Page preview unavailable. Choose Open page to see the original.',
+          )
+          view.remove()
+        }
+        if (this.current(s)) this.place(s)
+      }
+    }
+    if (this.current(s)) this.place(s)
   }
   async pagePreview(s, page, vp, point) {
     // Render independently of the live viewer. Limit the backing bitmap
@@ -1889,8 +2319,8 @@ class ReferencePreview {
     canvas.width = Math.ceil(view.width)
     canvas.height = Math.ceil(view.height)
     const zoom =
-      point?.x != null
-        ? Math.min(1.7, 760 / vp.width)
+      point?.right && point.right > point.x
+        ? Math.min(1.8, box.clientWidth / (point.right - point.x + 16))
         : box.clientWidth / vp.width
     canvas.style.width = Math.round(vp.width * zoom) + 'px'
     const task = (s.task = page.render({
@@ -1903,7 +2333,7 @@ class ReferencePreview {
     s.task = null
     if (point) {
       box.scrollTop = Math.max(0, point.y * zoom - 42)
-      box.scrollLeft = Math.max(0, (point.x || 0) * zoom - 50)
+      box.scrollLeft = Math.max(0, (point.x || 0) * zoom - 10)
     }
   }
 }

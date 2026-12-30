@@ -45,9 +45,11 @@ If setup cannot identify one default Zotero profile or detects a reader override
 
 Click an in-text citation such as **[12]** in a PDF opened through Boann. The reference appears in a card beside the page. Press **Esc** or click outside to dismiss it. Choose **Open page** only when you want to move to the bibliography.
 
-Click any part of **[3–5, 8]** to see entries 3, 4, 5 and 8 together. Boann also reads adjacent brackets and linked superscript lists. Each entry has its own page and copy controls when available. For more than five entries, use **Next** or **Previous** in the card. Your place in the PDF stays the same.
+For **[3–5, 8]**, click **8** to start with reference 8. Choose **3**, **4** or **5** along the top to switch entries in the same card. Boann also recognizes adjacent brackets and linked superscript lists. When a number has keyboard focus, use **←** or **→** to switch, **Home** to select the first entry or **End** for the last.
 
-**Copy reference** copies the entry when Boann can isolate its text. Check the original before citing it. When the entry boundary is unclear, Boann shows a scrollable view of the original page instead. The preview comes from the current PDF. It does not fetch the cited article.
+Choose **Copy reference** to copy the selected entry. Boann uses the printed reference number to follow columns and can join a continuation on the next page. Check the original before citing it. If the text cannot be isolated, **View source** shows the original PDF in the card without moving your reading position.
+
+When available, choose **DOI**, **PubMed**, **arXiv** or a website name below the text to open it in a browser. Boann reads identifiers and embedded links from that entry. It performs no online lookup, so some entries have no link.
 
 Boann recognizes common internal citation links. For selectable bracketed numbers without links, it looks for a numbered bibliography in the final 16 pages. Scans, unusual numbering and groups larger than 100 entries may not resolve. You can disable **Reference preview** in the reading settings to restore the standard behavior.
 

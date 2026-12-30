@@ -436,32 +436,35 @@ test('Group members share one page read, isolate misses, and navigate only on an
   assert.equal(preview.active, null)
 })
 
-test('Pagination retires old rows, cancels image previews and leaves the PDF in place', async () => {
+test('Number selection mounts one entry, retires pending previews and keeps the main PDF stationary', async () => {
   const pdf = {},
     file = {},
-    leaf = { view: { file, containerEl: { offsetWidth: 500 } } }
+    leaf = { view: { file, containerEl: { offsetWidth: 480 } } }
   const preview = new ReferencePreview({ viewer: () => ({ pdfDocument: pdf }) })
   const elem = () => ({
-    createEl: elem,
-    createSpan: elem,
-    createDiv: elem,
     empty() {},
-    setText(text) {
-      this.text = text
+    setText(t) {
+      this.text = t
     },
     remove() {},
+    setAttribute(k, v) {
+      this[k] = v
+    },
   })
   const s = {
     pdf,
     leaf,
     file,
     el: elem(),
-    body: elem(),
-    footer: elem(),
+    nav: elem(),
+    panel: elem(),
+    label: elem(),
+    pageLabel: elem(),
     members: referenceMembers([1, 2, 3, 4, 5, 6, 7], null, null),
+    tabs: Array.from({ length: 7 }, elem),
   }
-  preview.active = s
   let cancelled = 0
+  preview.active = s
   preview.showEntry = (child) => {
     child.task = {
       cancel() {
@@ -469,24 +472,160 @@ test('Pagination retires old rows, cancels image previews and leaves the PDF in 
       },
     }
   }
-  await preview.showGroup(s, 0)
-  assert.equal(s.prev.disabled, true)
-  assert.equal(s.position.text, '1–5 of 7')
-  const first = s.children[0]
-  assert.equal(preview.current(first), true)
-  await s.next.onclick()
-  assert.equal(preview.current(first), false)
-  assert.equal(cancelled, 5)
-  assert.equal(s.next.disabled, true)
-  assert.equal(s.position.text, '6–7 of 7')
-  assert.deepEqual(
-    Array.from(s.children, (child) => child.number),
-    [6, 7],
-  )
-  await s.prev.onclick()
-  assert.equal(s.children.length, 5)
+  await preview.showGroup(s, 4)
+  assert.equal(s.children.length, 1)
+  assert.equal(s.label.text, 'Reference 5')
+  assert.equal(s.tabs[4]['aria-pressed'], 'true')
+  const old = s.children[0]
+  assert.equal(preview.current(old), true)
+  await preview.showGroup(s, 6)
+  assert.equal(preview.current(old), false)
+  assert.equal(s.tabs[4]['aria-pressed'], 'false')
+  assert.equal(s.label.text, 'Reference 7')
+  assert.equal(s.children.length, 1)
+  assert.equal(s.children[0].number, 7)
+  assert.equal(cancelled, 1)
+  await preview.showGroup(s, 6)
+  assert.equal(cancelled, 1)
   preview.close()
-  assert.equal(cancelled, 12)
+  assert.equal(cancelled, 2)
+})
+
+test('A margin link with an unreliable vertical position resolves by its printed label in the right column', () => {
+  const make = (x, y, text) => ({
+    x,
+    y,
+    h: 8,
+    w: 200,
+    text,
+    number: Number(text.match(/^\[(\d+)\]/)?.[1]) || null,
+  })
+  const items = [
+    make(540, 40, '225'),
+    make(42, 73, 'Materials and methods unrelated to the reference.'),
+    make(305, 73, '[4] An isolated research paper.'),
+    make(319, 82, 'Details. 2025.'),
+    make(305, 100, '[5] Another publication.'),
+  ]
+  items[0].number = 225
+  items[2].w = 246
+  const result = referenceEntry(items, { x: 0, y: 52 }, 4, 594)
+  assert.equal(result.text, 'An isolated research paper. Details. 2025.')
+  assert.equal(result.x, 305)
+})
+test('A column or page continuation joins the same entry without headers, footers or the next label', () => {
+  const part = (x, y, text, number = null) => ({
+    x,
+    y,
+    h: 9,
+    w: 180,
+    text,
+    number,
+  })
+  const left = [
+    part(40, 674, '[8] First research paper.', 8),
+    part(40, 714, '[9] A report on', 9),
+    part(54, 725, 'forests and'),
+    part(40, 773, 'Unrelated page footer'),
+  ]
+  const continued = (x) => [
+    part(x, 28, 'Journal header'),
+    part(x + 14, 58, 'their wildlife. 2023.'),
+    part(x, 69, '[10] A different entry.', 10),
+  ]
+  const page = referenceEntry(
+    left,
+    { x: 0, y: 700 },
+    9,
+    600,
+    { items: continued(40), vp: viewport },
+    800,
+  )
+  assert.equal(page.text, 'A report on forests and their wildlife. 2023.')
+  assert.equal(page.lines.at(-1).nextPage, true)
+  const column = referenceEntry(left.concat(continued(316)), null, 9, 600)
+  assert.equal(column.text, page.text)
+  assert.equal(column.lines.at(-1).nextPage, false)
+})
+test('A complete final reference is isolated above a section break and an unfinished one stays uncopyable', () => {
+  const part = (y, text, number = null) => ({
+    x: 40,
+    y,
+    h: 9,
+    w: 180,
+    text,
+    number,
+  })
+  const items = [
+    part(501, '[24] A prior paper.', 24),
+    part(533, '[25] A complete research paper.', 25),
+    part(581, 'Appendix starts here.'),
+  ]
+  assert.equal(
+    referenceEntry(items, null, 25, 600).text,
+    'A complete research paper.',
+  )
+  items[1].text = '[25] A partial study of'
+  assert.equal(referenceEntry(items, null, 25, 600).text, undefined)
+})
+test('Split brackets and a conflicting destination suffix use the printed citation', () => {
+  const items = referenceItems(
+    viewport,
+    ['[', '1', ']', 'A single publication.', '[2] Another publication.'].map(
+      (str, i) => ({
+        str,
+        width: [3, 4, 3, 150, 180][i],
+        height: 9,
+        transform: [9, 0, 0, 9, [42, 45, 49, 56, 42][i], i === 4 ? 570 : 600],
+      }),
+    ),
+  )
+  assert.equal(
+    referenceEntry(items, { x: 0, y: 180 }, 1, 600).text,
+    'A single publication.',
+  )
+  assert.deepEqual(printed(['[12–14]'], 45, '#ref-0034'), [12, 13, 14])
+  assert.ok(
+    referenceMembers([12, 13, 14], citationKey('#ref-0034'), {}).every(
+      (m) => !m.name,
+    ),
+  )
+})
+test('An uncertain entry waits for View source before requesting even one canvas', async () => {
+  const pdf = {},
+    file = {},
+    leaf = { view: { file, containerEl: { offsetWidth: 480 } } }
+  const preview = new ReferencePreview({ viewer: () => ({ pdfDocument: pdf }) })
+  const buttons = []
+  const el = {
+    setText() {},
+    empty() {},
+    createEl(_, opts) {
+      const btn = { ...opts, remove() {} }
+      buttons.push(btn)
+      return btn
+    },
+  }
+  const s = { pdf, file, leaf, label: el, pageLabel: el, body: el, footer: el }
+  preview.active = s
+  preview.place = () => {}
+  preview.findEntry = async () => ({
+    page: 2,
+    entry: { x: 40, y: 90, number: 3 },
+    data: { vp: {}, target: {} },
+  })
+  let draws = 0
+  preview.pagePreview = async () => {
+    draws++
+  }
+  await preview.load(s)
+  assert.equal(draws, 0)
+  assert.deepEqual(
+    buttons.map((b) => b.text),
+    ['Open page', 'View source'],
+  )
+  await buttons[1].onclick()
+  assert.equal(draws, 1)
 })
 
 test('Closing a pending preview or changing the PDF cancels further work and never scrolls the reader', async () => {

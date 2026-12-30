@@ -36,11 +36,11 @@ Choose **Continue reading** for papers already in this vault, even when Zotero i
 
 ## Preview references without losing your place
 
-Click **[12]** in a PDF to see its bibliography entry beside the text. Click **[3–5, 8]** to see references 3, 4, 5 and 8 together. Boann also recognizes adjacent brackets and linked superscript lists. For longer groups, use **Next** and **Previous** to browse five entries at a time.
+Click **[12]** in a PDF to read the reference as selectable text. A group like **[3–5, 8]** opens one card. Select **3**, **4**, **5** or **8** along the top to switch entries. With a number focused, use the left and right arrow keys to move through the group.
 
-Choose **Copy reference** to copy an individual entry or **Open page** to jump to the bibliography. Press **Esc** to dismiss the card. If the text boundary is unclear, Boann shows the original page in the card.
+Choose **Copy reference** to copy the entry or **Open page** to jump to its location in the PDF. If the text boundary is unclear, choose **View source** to inspect the original in the card. Press **Esc** to close it.
 
-Previews come from the current PDF and work offline. For selectable bracketed citations without links, Boann looks for numbered entries in the final 16 pages. Scans and unusual numbering may prevent a match.
+Boann reads the current PDF locally, including numbered references in two-column layouts. It can show **DOI**, **PubMed**, **arXiv** and source links found in the entry or its embedded links. Only clicking an external link opens the website. Boann does not send your citations to a lookup service. For bracketed citations without a working link, it checks the final 16 pages. Scans and unusual numbering may prevent a match.
 
 ## Write with sources
 
