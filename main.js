@@ -16,6 +16,282 @@ const cleanTitle = (name) =>
     .replace(/\.pdf$/i, '')
     .replace(/[\x00-\x1f<>:"/\\|?*#%^[\]]/g, ' ')
     .trim() || 'Paper'
+
+// The reader is a separate macOS document app. Script Editor lets the user
+// review and run its export. Boann never executes downloaded code.
+const isMac = () =>
+  typeof process !== 'undefined' && process.platform === 'darwin'
+function macTarget(app) {
+  const vault = /^[a-f0-9]{16}$/i.test(app.appId)
+    ? app.appId
+    : app.vault.getName()
+  const id = hash('mac-reader:' + vault)
+  const home = require('os').homedir()
+  const path = require('path')
+  return {
+    url: 'obsidian://foliolark-papers?vault=' + encodeURIComponent(vault),
+    reader: path.join(home, 'Applications', 'Boann Reader ' + id + '.app'),
+    inbox: path.join(home, 'Library', 'Caches', 'Boann', id),
+  }
+}
+
+// No PDF path or title travels in a URL. A short-lived, private file holds
+// one path for one open event. An arbitrary web link cannot supply a path.
+function macScripts(target, nonce) {
+  const literal = (value) => JSON.stringify(value)
+  const quote = (s) => "'" + s.replace(/'/g, "'\\''") + "'"
+  const inbox = quote(target.inbox)
+  const stage =
+    'set -eu; umask 077; /bin/mkdir -p ' +
+    inbox +
+    '; cd ' +
+    inbox +
+    '; t=$(/usr/bin/uuidgen); set -C; printf %s '
+  const reader = [
+    'on open pdfFiles',
+    '  repeat with pdfItem in pdfFiles',
+    '    set pdfPath to POSIX path of pdfItem',
+    '    if pdfPath ends with ".pdf" then',
+    '      set requestID to do shell script (' +
+      literal(stage) +
+      ' & quoted form of pdfPath & ' +
+      literal(' > "$t"; printf %s "$t"') +
+      ')',
+    '      open location (' +
+      literal(target.url + '&macPDF=') +
+      ' & requestID)',
+    '    end if',
+    '  end repeat',
+    'end open',
+    'on run',
+    '  display dialog "Double-click a PDF attachment in Zotero to open it in Boann." buttons {"OK"} default button 1',
+    'end run',
+  ].join('\n')
+  const dest = quote(target.reader)
+  const build =
+    'set -eu; umask 077; /bin/mkdir -p ' +
+    quote(require('path').dirname(target.reader)) +
+    '; if [ ! -e ' +
+    dest +
+    ' ] && [ ! -L ' +
+    dest +
+    ' ]; then /usr/bin/osacompile -o ' +
+    dest +
+    ' -e '
+  const setup = [
+    '-- Boann • Run once with Zotero closed. Leave Obsidian open.',
+    '-- Export a local reader for this vault and ask Boann to switch only Zotero’s PDF reader.',
+    '-- To undo, choose Restore in Settings → Boann with Zotero closed.',
+    'set readerSource to ' + literal(reader),
+    'do shell script (' +
+      literal(build) +
+      ' & quoted form of readerSource & "; fi")',
+    'open location ' + literal(target.url + '&macSetup=' + nonce),
+  ].join('\n')
+  return { reader, setup }
+}
+
+async function readMacRequest(target, token, now = Date.now()) {
+  const fs = require('fs').promises
+  const path = require('path')
+  const error = () =>
+    Error('This request expired. Double-click the PDF in Zotero again.')
+  if (
+    typeof token !== 'string' ||
+    !/^[0-9A-F]{8}(?:-[0-9A-F]{4}){3}-[0-9A-F]{12}$/i.test(token)
+  )
+    throw error()
+  const dir = await fs.lstat(target.inbox)
+  if (!dir.isDirectory() || dir.uid !== process.getuid() || dir.mode & 0o077)
+    throw error()
+  const request = path.join(target.inbox, token)
+  const stat = await fs.lstat(request)
+  if (
+    !stat.isFile() ||
+    stat.uid !== dir.uid ||
+    stat.mode & 0o077 ||
+    stat.nlink !== 1 ||
+    stat.size > 16384
+  )
+    throw error()
+  const source = await fs.readFile(request, 'utf8')
+  await fs.unlink(request)
+  if (
+    now - stat.mtimeMs > 300000 ||
+    now < stat.mtimeMs - 10000 ||
+    !source.startsWith('/') ||
+    source.startsWith('//') ||
+    /[\x00-\x1f]/.test(source) ||
+    !/\.pdf$/i.test(source)
+  )
+    throw error()
+  return source
+}
+
+function macZoteroRunning() {
+  return new Promise((resolve, reject) => {
+    require('child_process').execFile(
+      '/usr/bin/pgrep',
+      ['-x', '[Zz]otero'],
+      { timeout: 5000 },
+      (error) => {
+        if (!error || error.code === 1) resolve(!error)
+        else reject(Error('Could not check whether Zotero is running.'))
+      },
+    )
+  })
+}
+
+// Never evaluate the profile as JavaScript. Keep only the old reader setting,
+// not a copy of the other preferences or any sync credentials.
+async function macReaderPreference(
+  mode,
+  readerPath,
+  home = require('os').homedir(),
+  isRunning = macZoteroRunning,
+) {
+  const fs = require('fs').promises
+  const path = require('path')
+  const connect = mode === 'connect'
+  if (
+    process.platform !== 'darwin' ||
+    (!connect && mode !== 'restore') ||
+    !path.isAbsolute(readerPath) ||
+    !readerPath.endsWith('.app') ||
+    /[\x00-\x1f]/.test(readerPath)
+  )
+    throw Error('Choose a valid Mac reader.')
+  const closed = async () => {
+    if (await isRunning())
+      throw Error('Quit Zotero with Command-Q, then try again.')
+  }
+  const read = async (file) => {
+    let info
+    try {
+      info = await fs.lstat(file)
+    } catch (e) {
+      if (e.code === 'ENOENT') return null
+      throw e
+    }
+    if (!info.isFile() || info.nlink !== 1 || info.size > 16 * 1024 * 1024)
+      throw Error('Unsupported Zotero preferences file.')
+    const text = await fs.readFile(file, 'utf8')
+    if (text.includes('\ufffd'))
+      throw Error('Unsupported Zotero preference encoding.')
+    return text
+  }
+  await closed()
+  try {
+    let root = home
+    for (const dir of [
+      'Library',
+      'Application Support',
+      'Zotero',
+      'Profiles',
+    ]) {
+      root = path.join(root, dir)
+      if (!(await fs.lstat(root)).isDirectory())
+        throw Error('Unsupported Zotero profile location.')
+    }
+    const dirs = (await fs.readdir(root, { withFileTypes: true }))
+      .filter((d) => d.isDirectory())
+      .map((d) => d.name)
+    const ini = await read(path.join(root, '..', 'profiles.ini'))
+    const selected = new Set()
+    if (ini !== null) {
+      const profiles = []
+      for (const section of ini.split(/(?=^\[)/m)) {
+        const value = (key) =>
+          section.match(new RegExp('^' + key + '=(.*)$', 'm'))?.[1].trim()
+        if (/^\[Profile\d+\]/.test(section)) {
+          const name = value('IsRelative') === '1' ? value('Path') : null
+          profiles.push(name)
+          if (value('Default') === '1') selected.add(name)
+        }
+        if (/^\[Install[^\]]+\]/.test(section) && value('Default'))
+          selected.add(value('Default'))
+      }
+      if (!selected.size && profiles.length === 1) selected.add(profiles[0])
+    } else if (dirs.length === 1) selected.add('Profiles/' + dirs[0])
+    const dir = dirs.find((name) => selected.has('Profiles/' + name))
+    if (!dir || selected.size !== 1)
+      throw Error('Could not identify a single default Zotero profile.')
+    const profile = path.join(root, dir)
+    const prefs = path.join(profile, 'prefs.js')
+    const backup = path.join(profile, '.boann-pdf-reader.json')
+    const key = 'extensions.zotero.fileHandler.pdf'
+    const before = await read(prefs)
+    if (!before) throw Error('Open Zotero once and quit it before setup.')
+    if ((await read(path.join(profile, 'user.js')))?.includes(key))
+      throw Error('A Zotero user.js override controls this reader.')
+    const lines =
+      before.match(/^.*extensions\.zotero\.fileHandler\.pdf.*$/gm) || []
+    const line = lines[0]
+    const match = line?.match(
+      /^\s*user_pref\(\s*"extensions\.zotero\.fileHandler\.pdf"\s*,\s*("(?:[^"\\]|\\.)*")\s*\);\s*$/,
+    )
+    if (lines.length > 1 || (line && !match))
+      throw Error('The PDF reader preference is ambiguous.')
+    const current = match ? JSON.parse(match[1]) : null
+    const raw = await read(backup)
+    const saved = raw === null ? null : JSON.parse(raw)
+    if (
+      raw !== null &&
+      (saved?.reader !== readerPath ||
+        (saved.previous !== null && typeof saved.previous !== 'string'))
+    )
+      throw Error(
+        'The reader backup is invalid or belongs to a different vault.',
+      )
+    if (connect && current === readerPath && saved) return 'connected'
+    if (!saved && (!connect || current === readerPath))
+      throw Error('No previous reader backup was found.')
+    if (
+      saved &&
+      current !== readerPath &&
+      !(connect && current === saved.previous)
+    )
+      throw Error(
+        'The PDF reader changed in Zotero. Your newer choice was kept.',
+      )
+    const next = connect ? readerPath : saved.previous
+    const eol = before.includes('\r\n') ? '\r\n' : '\n'
+    const entry = 'user_pref("' + key + '", ' + JSON.stringify(next) + ');'
+    const start = line
+      ? before.indexOf(line)
+      : Math.max(0, before.search(/^user_pref\(/m))
+    const end = start + (line?.length || 0)
+    const updated =
+      next === null
+        ? before.slice(0, start) + before.slice(end).replace(/^\r?\n/, '')
+        : before.slice(0, start) + entry + (line ? '' : eol) + before.slice(end)
+    const temp = prefs + '.' + require('crypto').randomUUID() + '.tmp'
+    await fs.writeFile(temp, updated, { mode: 0o600, flag: 'wx' })
+    try {
+      await closed()
+      if ((await read(prefs)) !== before || (await read(backup)) !== raw)
+        throw Error('Zotero preferences changed during setup. Try again.')
+      if (!saved)
+        await fs.writeFile(
+          backup,
+          JSON.stringify({ reader: readerPath, previous: current }),
+          { mode: 0o600, flag: 'wx' },
+        )
+      await fs.rename(temp, prefs)
+      if (!connect) await fs.unlink(backup)
+    } finally {
+      await fs.unlink(temp).catch(() => {})
+    }
+    return connect ? 'connected' : 'restored'
+  } catch (error) {
+    if (error.code === 'ENOENT')
+      throw Error('Open Zotero once and quit it before setup.')
+    if (error.code || error instanceof SyntaxError)
+      throw Error('Could not safely update Zotero preferences.')
+    throw error
+  }
+}
+
 class PaperPicker extends SuggestModal {
   constructor(plugin, files) {
     super(plugin.app)
@@ -155,6 +431,21 @@ class PaperSettings extends PluginSettingTab {
         type: 'group',
         heading: 'Zotero',
         items: [
+          ...(isMac()
+            ? [
+                {
+                  name: 'Open from Zotero',
+                  desc: 'Double-click a PDF in Zotero to open it beside its note in this vault.',
+                  aliases: ['Mac', 'reader', 'PDF', 'double-click'],
+                  render: (setting) =>
+                    setting.addButton((button) =>
+                      button
+                        .setButtonText('Set up')
+                        .onClick(() => this.desk.macSetupDialog()),
+                    ),
+                },
+              ]
+            : []),
           {
             name: 'Automatic import',
             desc: 'Import annotations on open and every minute while reading.',
@@ -266,13 +557,157 @@ module.exports = class ReadingDesk extends Plugin {
     })
     this.registerObsidianProtocolHandler(
       'foliolark-papers',
-      ({ id, title }) => {
+      ({ id, title, macSetup, macPDF }) => {
+        if (isMac() && macSetup) return this.finishMacSetup(macSetup)
+        if (isMac() && macPDF) {
+          this.queue = this.queue
+            .then(async () => {
+              const source = await readMacRequest(macTarget(this.app), macPDF)
+              await this.openMacPDF(source)
+            })
+            .catch(
+              (e) =>
+                new Notice(
+                  e.code
+                    ? 'Boann could not read this PDF. Download the attachment in Zotero and try again.'
+                    : e.message,
+                  9000,
+                ),
+            )
+          return
+        }
         if (/^[A-F0-9]{12}$/.test(id))
           this.queue = this.queue
             .then(() => this.show(id, title))
             .catch((e) => new Notice('Zotero • ' + e.message, 10000))
       },
     )
+  }
+  macSetupDialog() {
+    const modal = new Modal(this.app)
+    modal.setTitle('Open PDFs from Zotero')
+    modal.modalEl.addClass('flp-guide')
+    const el = modal.contentEl
+    const step = (title, desc) => {
+      const row = el.createDiv('flp-step')
+      row.createEl('strong', { text: title })
+      row.createDiv({ text: desc })
+    }
+    step(
+      '1. Quit Zotero with ⌘Q',
+      'Leave Obsidian open. Save any work in Zotero first.',
+    )
+    step(
+      '2. Run the setup once',
+      'Choose Open Script Editor, review the script, then press ▶ Run (⌘R). It creates Boann Reader in your Applications folder. Boann saves your previous Zotero PDF reader and switches it automatically.',
+    )
+    step(
+      '3. Reopen Zotero',
+      'Double-click a downloaded PDF attachment. Only the PDF you open is copied into this vault. Enable Zotero’s local API for annotation import.',
+    )
+    el.createDiv({
+      cls: 'flp-detail',
+      text: 'Only Zotero’s PDF preference changes. To undo, quit Zotero and choose Restore here before removing Boann.',
+    })
+    const status = el.createDiv({ cls: 'flp-detail', attr: { role: 'status' } })
+    const buttons = el.createDiv('flp-actions')
+    const restore = buttons.createEl('button', { text: 'Restore' })
+    const setup = buttons.createEl('button', {
+      text: 'Open Script Editor',
+      cls: 'mod-cta',
+    })
+    const run = async (restoring) => {
+      setup.disabled = restore.disabled = true
+      try {
+        if (await macZoteroRunning())
+          throw Error('Quit Zotero with ⌘Q, then try again.')
+        const target = macTarget(this.app)
+        if (restoring) {
+          await macReaderPreference('restore', target.reader)
+          this.macPending = null
+          status.setText('Previous reader restored. You can now reopen Zotero.')
+          return
+        }
+        const fs = require('fs').promises,
+          path = require('path')
+        const nonce = require('crypto').randomBytes(24).toString('hex')
+        const source = macScripts(target, nonce).setup
+        const temp = await fs.mkdtemp(
+          path.join(require('os').tmpdir(), 'boann-'),
+        )
+        const file = path.join(temp, 'Boann Setup.applescript')
+        await fs.writeFile(file, source, { flag: 'wx', mode: 0o600 })
+        this.macPending = { nonce, expires: Date.now() + 900000, status }
+        await new Promise((resolve, reject) =>
+          require('child_process').execFile(
+            '/usr/bin/open',
+            ['-b', 'com.apple.ScriptEditor2', file],
+            (e) => (e ? reject(e) : resolve()),
+          ),
+        )
+        status.setText(
+          'In Script Editor, press ⌘R within 15 minutes. You can close the script after setup.',
+        )
+      } catch (e) {
+        status.setText(
+          e.code
+            ? 'Could not open setup. Check access to your Applications and Zotero folders.'
+            : e.message,
+        )
+      } finally {
+        setup.disabled = restore.disabled = false
+      }
+    }
+    setup.onclick = () => run(false)
+    restore.onclick = () => run(true)
+    modal.open()
+  }
+  async finishMacSetup(nonce) {
+    const pending = this.macPending
+    if (
+      !pending ||
+      pending.nonce !== nonce ||
+      pending.busy ||
+      Date.now() > pending.expires
+    ) {
+      if (!pending || Date.now() > pending.expires)
+        new Notice('Open Settings → Boann → Set up to start a new session.')
+      return
+    }
+    pending.busy = true
+    let message
+    try {
+      const { reader } = macTarget(this.app)
+      const fs = require('fs').promises
+      if (!(await fs.lstat(reader)).isDirectory())
+        throw Error('Reader unavailable. Try setup again.')
+      await fs.access(
+        require('path').join(reader, 'Contents', 'MacOS', 'applet'),
+        require('fs').constants.X_OK,
+      )
+      await macReaderPreference('connect', reader)
+      this.macPending = null
+      message =
+        'Zotero connected. Reopen Zotero and double-click a PDF attachment.'
+    } catch (e) {
+      message = e.code
+        ? 'Boann could not connect the reader. Check your Zotero profile and folder permissions.'
+        : e.message
+    } finally {
+      pending.busy = false
+    }
+    pending.status.setText(message)
+    new Notice(message, 10000)
+  }
+  async openMacPDF(source) {
+    const path = require('path')
+    const key = path.basename(path.dirname(source))
+    let match
+    if (/^[A-Z0-9]{8}$/.test(key)) {
+      const file = await this.marks.resolvePDF({ key }).catch(() => null)
+      if (file && file.normalize() === source.normalize()) match = key
+    }
+    return this.importLocalPDF(source, path.basename(source), match)
   }
   setPreference(key, value) {
     const next = preferences({ ...this.settings, [key]: value })
@@ -410,6 +845,8 @@ module.exports = class ReadingDesk extends Plugin {
         run()
       }
     }
+    if (isMac())
+      action('Set up Zotero double-click', () => this.macSetupDialog())
     if (this.saved().length) action('Continue reading', () => this.resume())
     action(
       reason === 'start' ? 'Open paper from Zotero' : 'Try again',
@@ -442,16 +879,19 @@ module.exports = class ReadingDesk extends Plugin {
   }
   async importPDF(a) {
     const path = await this.marks.resolvePDF(a)
-    const id = paperID(a.key),
+    return this.importLocalPDF(path, attachmentName(a), a.key)
+  }
+  async importLocalPDF(path, name, key) {
+    const id = key ? paperID(key) : diskID(path),
       v = this.app.vault
     const prior = this.saved().find(
       (x) => x.saved === id || x.saved === diskID(path),
     )
     if (prior) {
-      this.marks.keys.set(prior.saved, a.key)
+      if (key) this.marks.keys.set(prior.saved, key)
       return this.show(prior.saved)
     }
-    const full = cleanTitle(attachmentName(a))
+    const full = cleanTitle(name)
     const dest =
       folder + '/PDF/' + full.slice(0, 105).trimEnd() + ' - ' + id + '.pdf'
     if (!v.getAbstractFileByPath(dest)) {
@@ -474,7 +914,7 @@ module.exports = class ReadingDesk extends Plugin {
         data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength),
       )
     }
-    this.marks.keys.set(id, a.key)
+    if (key) this.marks.keys.set(id, key)
     return this.show(id, full)
   }
   async show(id, full) {

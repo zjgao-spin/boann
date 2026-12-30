@@ -1,7 +1,7 @@
 {
   "id": "foliolark-papers",
   "name": "Boann",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "minAppVersion": "1.13.0",
   "description": "Read Zotero PDFs beside Markdown notes, search highlights across papers, and copy excerpts with links back to the source.",
   "author": "Boann contributors",
