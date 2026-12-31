@@ -28,7 +28,13 @@ For keyboard access, press **Ctrl+P** (**Cmd+P** on macOS) and type **Boann** in
 
 ![A fictional attachment opens in Obsidian with the PDF and note side by side.](./images/open.png)
 
-The PDF copy goes into `02 Literature/Zotero/PDF`. The matching note starts in `02 Literature/Zotero`. You can move the note within the vault if you keep its filename. Choose **Continue reading** to reopen a saved paper, even when Zotero is closed.
+The PDF copy goes into `02 Literature/Zotero/PDF`. The matching note starts in `02 Literature/Zotero`. You can move the note within the vault if you keep its filename unique and unchanged.
+
+## Continue reading
+
+Choose **Boann → Continue reading** and press **Enter** to reopen your most recent paper and its note. To resume another paper, search by filename. The list shows the last page you read, for example *Page 8 of 24*. This works offline.
+
+When you reopen a closed PDF through Boann, it starts on the saved page. An open tab keeps its current position. Clicking a highlight still takes you directly to that passage. Papers without saved progress appear below recent ones in order of file modification.
 
 ## Open from Zotero on Mac
 
@@ -92,6 +98,7 @@ Open **Settings → Boann**.
 | Group | Setting | How to use it |
 | --- | --- | --- |
 | Reading | Focus on open | Keep **Reading note** to start typing immediately, or choose **PDF** to start scrolling. |
+| Reading | Remember reading progress | On by default. Turn off to clear saved pages for this vault on this device and stop recording progress. |
 | Reading | Default category | New comments created with **Note** start as **Key point** unless you change this setting. Picking a color overrides the default. |
 | Reading | Highlight opacity | Defaults to 22%. Lower it for lighter PDF highlights, or choose 36% for the previous appearance. |
 | Reading | Reference preview | Turn on to show a citation card without moving the current page. |
@@ -103,9 +110,12 @@ Open **Settings → Boann**.
 
 - **Can't connect?** Open Zotero, check the local API setting and retry. For an empty list, check that your personal library has PDF attachments.
 - **Missing file?** Download the PDF in Zotero first. The picker accepts local PDFs up to 512 MB.
+- **Multiple notes match this PDF?** Move the intended note back to `02 Literature/Zotero` or rename the extra copies. Reopen the paper, then choose **Sync annotations** if needed.
 - **No selection toolbar?** Select text on a single page. For scans without selectable text, place the cursor in the matching note and run **Insert page link**.
 - **Missing highlights?** Run **Sync annotations** to refresh Zotero annotations. For local highlights, restore `.obsidian/plugins/foliolark-papers/annotations/` from backup. Without coordinates, links still open the page.
 
 ## Privacy
+
+Reading progress stays in Obsidian’s local storage for this vault. Boann keeps up to 50 paper IDs in reading order with the last page and page count. No titles, paths, excerpts or reading times are stored in this history.
 
 Boann reads your Zotero library and leaves the original PDF untouched. The optional Mac setup changes only Zotero’s PDF reader preference, with a private backup in the profile. A one-time local cache file passes each PDF path to the plugin. Local highlights stay in your vault. Your vault sync or backup provider may copy PDFs, notes and annotation data. Keep a backup of all three before uninstalling.

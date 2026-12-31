@@ -346,6 +346,178 @@ async function macReaderPreference(
   }
 }
 
+// Vault-specific, device-local. Array order is recency, so no timestamps,
+// paths, titles or excerpts are needed. Use an object for the off state
+// because some hosts treat a bare false as an absent local storage value.
+const progressKey = 'foliolark-papers:reading-progress'
+const progressLimit = 50
+function validPosition(id, page, count) {
+  return (
+    typeof id === 'string' &&
+    /^[A-F0-9]{12}$/.test(id) &&
+    Number.isSafeInteger(page) &&
+    Number.isSafeInteger(count) &&
+    page > 0 &&
+    page <= count
+  )
+}
+class ReadingProgress {
+  constructor(plugin) {
+    this.plugin = plugin
+    this.rows = []
+    this.watching = new Map()
+    this.enabled = true
+    try {
+      const data = plugin.app.loadLocalStorage(progressKey)
+      this.enabled = data?.enabled !== false
+      if (Array.isArray(data))
+        for (const row of data.slice(0, progressLimit)) {
+          const { id, page, count } = row || {}
+          if (validPosition(id, page, count) && !this.get(id))
+            this.rows.push({ id, page, count })
+        }
+    } catch {
+      // Reading still works when the host cannot provide local storage.
+    }
+  }
+  get(id) {
+    return this.rows.find((row) => row.id === id)
+  }
+  save() {
+    try {
+      this.plugin.app.saveLocalStorage(
+        progressKey,
+        this.enabled ? this.rows : { enabled: false },
+      )
+      return true
+    } catch {
+      return false
+    }
+  }
+  setEnabled(enabled) {
+    const previous = this.rows
+    if (this.enabled === enabled) return
+    this.enabled = enabled
+    this.rows = []
+    if (!this.save()) {
+      this.rows = previous
+      this.enabled = !enabled
+      new Notice('Could not update reading progress. Check local storage.')
+    } else if (!enabled) this.clear()
+  }
+  remember(id, page, count) {
+    if (!this.enabled || !validPosition(id, page, count)) return
+    const top = this.rows[0]
+    if (top?.id === id && top.page === page && top.count === count) return
+    this.rows = [
+      { id, page, count },
+      ...this.rows.filter((r) => r.id !== id),
+    ].slice(0, progressLimit)
+    if (!this.save() && !this.warned) {
+      this.warned = true
+      new Notice('Reading progress is available only for this session.')
+    }
+  }
+  sort(files) {
+    const rank = new Map(this.rows.map(({ id }, i) => [id, i]))
+    const order = (file) => rank.get(file.saved) ?? progressLimit
+    return files.sort((a, b) => order(a) - order(b))
+  }
+  clear() {
+    for (const watcher of this.watching.values()) watcher.stop()
+    this.watching.clear()
+    this.pending = null
+  }
+  visit(leaf) {
+    if (
+      !this.enabled ||
+      this.plugin.marks?.dead ||
+      leaf?.view?.file?.parent?.path !== folder + '/PDF'
+    )
+      return
+    this.pending = { leaf, file: leaf.view.file }
+    this.observe(leaf)
+  }
+  sync(leaves) {
+    if (!this.enabled) return
+    for (const [leaf, watcher] of this.watching) {
+      if (
+        !leaves.includes(leaf) ||
+        watcher.file !== leaf.view.file ||
+        watcher.viewer !== this.plugin.marks.viewer(leaf)
+      ) {
+        watcher.stop()
+        this.watching.delete(leaf)
+      }
+    }
+    if (this.pending && !leaves.includes(this.pending.leaf)) this.pending = null
+    for (const leaf of leaves) this.observe(leaf)
+  }
+  observe(leaf) {
+    const marks = this.plugin.marks
+    const file = leaf.view.file
+    const id = / - ([A-F0-9]{12})\.pdf$/.exec(file?.name)?.[1]
+    const viewer = marks?.viewer(leaf)
+    const page = viewer?.currentPageNumber,
+      count = viewer?.pagesCount
+    if (!validPosition(id, page, count) || !leaf.view.containerEl.offsetWidth)
+      return
+    let watcher = this.watching.get(leaf)
+    const fresh = watcher?.viewer !== viewer || watcher.file !== file
+    const visit = this.pending?.leaf === leaf && this.pending.file === file
+    if (visit) this.pending = null
+    if (fresh) {
+      watcher?.stop()
+      watcher = this.watch(leaf, viewer, file, id)
+    }
+    if (watcher.page !== page) watcher.update()
+    else if (
+      visit ||
+      (fresh && !this.get(id) && this.plugin.app.workspace.activeLeaf === leaf)
+    ) {
+      this.remember(id, watcher.initial ?? page, count)
+    }
+  }
+  watch(leaf, viewer, file, id) {
+    const marks = this.plugin.marks
+    const page = viewer.currentPageNumber,
+      saved = this.get(id)
+    const watcher = {
+      viewer,
+      file,
+      page,
+      // PDF.js can report page 1 on several focus events while the host
+      // applies a subpath. Protect the target until the first real turn.
+      initial:
+        page === 1 && saved?.count === viewer.pagesCount
+          ? saved.page
+          : undefined,
+      stop: () => {},
+      update: () => {
+        if (
+          marks.dead ||
+          leaf.view.file !== file ||
+          !leaf.view.containerEl.offsetWidth ||
+          marks.viewer(leaf) !== viewer ||
+          this.watching.get(leaf) !== watcher ||
+          watcher.page === viewer.currentPageNumber
+        )
+          return
+        watcher.initial = undefined
+        watcher.page = viewer.currentPageNumber
+        this.remember(id, watcher.page, viewer.pagesCount)
+      },
+    }
+    this.watching.set(leaf, watcher)
+    const bus = viewer.eventBus
+    if (typeof bus?.on === 'function' && typeof bus.off === 'function') {
+      bus.on('pagechanging', watcher.update)
+      watcher.stop = () => bus.off('pagechanging', watcher.update)
+    }
+    return watcher
+  }
+}
+
 class PaperPicker extends SuggestModal {
   constructor(plugin, files) {
     super(plugin.app)
@@ -375,9 +547,13 @@ class PaperPicker extends SuggestModal {
   }
   renderSuggestion(a, el) {
     el.createDiv({ text: attachmentName(a) })
+    const position = a.saved && this.plugin.progress?.get(a.saved)
+    const label = position && 'Page ' + position.page + ' of ' + position.count
     el.createEl('small', {
       text: a.saved
-        ? 'In this vault'
+        ? label
+          ? (a.key ? 'In this vault · ' : '') + label
+          : 'In this vault'
         : [a.title, a.key].filter(Boolean).join(' · '),
     })
   }
@@ -441,6 +617,20 @@ class PaperSettings extends PluginSettingTab {
               defaultValue: 'note',
               options: { note: 'Reading note', pdf: 'PDF' },
             },
+          },
+          {
+            name: 'Remember reading progress',
+            desc: 'Resume the last 50 papers on this device. Turning this off clears saved pages.',
+            aliases: ['continue', 'page', 'history'],
+            render: (setting) =>
+              setting.addToggle((toggle) => {
+                const progress = this.desk.progress
+                toggle.setValue(progress.enabled).onChange((enabled) => {
+                  progress.setEnabled(enabled)
+                  if (progress.enabled !== enabled)
+                    toggle.setValue(progress.enabled)
+                })
+              }),
           },
           {
             name: 'Default category',
@@ -553,7 +743,14 @@ module.exports = class ReadingDesk extends Plugin {
     this.savedSettings = this.settings
     this.saving = Promise.resolve()
     this.queue = Promise.resolve()
+    this.progress = new ReadingProgress(this)
     this.marks = new Marks(this)
+    this.register(() => this.progress.clear())
+    this.registerEvent(
+      this.app.workspace.on('active-leaf-change', (leaf) =>
+        this.progress.visit(leaf),
+      ),
+    )
     this.addSettingTab(new PaperSettings(this))
     this.addCommand({
       id: 'quick-start',
@@ -835,6 +1032,7 @@ module.exports = class ReadingDesk extends Plugin {
   resume() {
     const files = this.saved()
     if (!files.length) return this.guide()
+    this.progress?.sort(files)
     const modal = new PaperPicker(this, files)
     modal.setPlaceholder('Continue reading a saved PDF…')
     modal.setInstructions([{ command: 'Enter', purpose: 'Open PDF and note' }])
@@ -1002,7 +1200,7 @@ module.exports = class ReadingDesk extends Plugin {
         : short,
     )
     const path = folder + '/' + pdf.basename + '.md'
-    let note = this.marks.note(pdf)
+    let note = this.marks.note(pdf, true)
     const fresh = !note
     if (!note)
       note = await v.create(
@@ -1033,18 +1231,27 @@ module.exports = class ReadingDesk extends Plugin {
             l.view.file === this.marks.note(previous.view.file) &&
             l.view.containerEl.offsetWidth,
         )
+    const openPDF = find(pdf)
     const left =
-      find(pdf) ||
+      openPDF ||
       (previous && partner
         ? w.createLeafInParent(previous.parent, previous.parent.children.length)
         : w.getLeaf('tab'))
-    if (left.view.file !== pdf)
-      await left.setViewState({
-        type: 'pdf',
-        state: { file: pdf.path },
-        active: true,
-      })
+    if (!openPDF) {
+      // Use the native PDF target once, at open. Never schedule a second
+      // scroll that could override an explicit page link or a user gesture.
+      const page = this.progress?.get(id)?.page
+      await left.setViewState(
+        {
+          type: 'pdf',
+          state: { file: pdf.path },
+          active: true,
+        },
+        page > 1 ? { subpath: '#page=' + page } : undefined,
+      )
+    }
     await w.revealLeaf(left)
+    this.progress?.visit(left)
     const existing = find(note)
     const right =
       existing && existing.parent !== left.parent
@@ -2479,13 +2686,28 @@ class Marks {
           l.view.containerEl.offsetWidth,
       )
   }
-  note(pdf) {
-    return (
-      this.app.vault.getAbstractFileByPath(
-        folder + '/' + pdf.basename + '.md',
-      ) ||
-      this.app.vault.getMarkdownFiles().find((f) => f.basename === pdf.basename)
+  note(pdf, strict = false) {
+    const vault = this.app.vault
+    const original = vault.getAbstractFileByPath(
+      folder + '/' + pdf.basename + '.md',
     )
+    if (original) return original
+    // Match scanPapers: a moved note is safe only when its name is unique.
+    let moved
+    for (const file of vault.getMarkdownFiles()) {
+      if (file.basename !== pdf.basename) continue
+      if (moved) {
+        if (strict)
+          throw Error(
+            'Multiple notes match this PDF. Move the intended note back to ' +
+              folder +
+              '.',
+          )
+        return
+      }
+      moved = file
+    }
+    return moved
   }
   viewer(l) {
     return l.view.viewer?.child?.pdfViewer?.pdfViewer
@@ -2842,8 +3064,14 @@ class Marks {
     )
   }
   async commit(pdf, rows, edit, cancelled) {
-    const note = this.note(pdf)
+    const note = this.note(pdf, true)
     if (!note) throw Error('Reopen this PDF from Zotero to create a note.')
+    const conflict = () => {
+      throw Error('The note changed. Please try again.')
+    }
+    const checkNote = () => {
+      if (this.note(pdf, true) !== note) conflict()
+    }
     const prev = await this.records(pdf),
       all = prev.slice()
     const ed = this.editor(note),
@@ -2912,19 +3140,16 @@ class Marks {
       }
       count++
     }
-    if (!count) {
-      if (all.length !== prev.length) {
-        await this.store(pdf, all)
-        await this.refresh(pdf)
-      }
-      return 0
-    }
+    if (!count && all.length === prev.length) return 0
+    checkNote()
     if (before.includes('\r\n')) s = s.replace(/\n/g, '\r\n')
     await this.store(pdf, all)
-    const conflict = () => {
-      throw Error('The note changed. Please try again.')
-    }
     try {
+      checkNote()
+      if (!count) {
+        await this.refresh(pdf)
+        return 0
+      }
       if (ed) {
         if (this.dead || this.editor(note) !== ed || ed.getValue() !== before)
           conflict()
@@ -2943,9 +3168,12 @@ class Marks {
           ed.offsetToPos(before.length - j),
         )
       } else
-        await v.process(note, (t) =>
-          !this.dead && !this.editor(note) && t === before ? s : conflict(),
-        )
+        await v.process(note, (t) => {
+          checkNote()
+          return !this.dead && !this.editor(note) && t === before
+            ? s
+            : conflict()
+        })
     } catch (e) {
       await this.store(pdf, prev)
       throw e
@@ -3195,7 +3423,7 @@ class Marks {
       const pdf = this.app.vault.getAbstractFileByPath(
         folder + '/PDF/' + f.basename + '.pdf',
       )
-      if (pdf && this.note(pdf) === f) return pdf
+      if (pdf) return this.note(pdf) === f ? pdf : null
     }
     return this.contextLeaf()?.view.file
   }
@@ -3278,7 +3506,7 @@ class Marks {
     this.feedback('Excerpt removed from note', () => this.append(pdf, [m]))
   }
   async manage(pdf, m, doc) {
-    const note = this.note(pdf)
+    const note = this.note(pdf, true)
     if (!note) throw Error('Open the matching note first.')
     const text =
       this.editor(note)?.getValue() ?? (await this.app.vault.read(note))
@@ -3661,7 +3889,9 @@ class Marks {
   }
   async paint() {
     this.references?.check()
-    for (const l of this.leaves()) {
+    const leaves = this.leaves()
+    this.p?.progress?.sync(leaves)
+    for (const l of leaves) {
       if (!/[A-F0-9]{12}$/.test(l.view.file.basename)) continue
       this.bind(l.view.containerEl.ownerDocument)
       const note = this.note(l.view.file)

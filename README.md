@@ -32,7 +32,9 @@ In Obsidian Desktop, go to **Settings → Community plugins → Browse**, search
 
 **Jump back to the source.** In Live Preview or Reading view, click the rendered highlight card or its page number. The matching PDF opens alongside the note or comes forward in its existing window. A short pulse marks the passage, even on the current page. If coordinates are missing, the link returns to the page. Modifier-clicks keep their normal behavior.
 
-Choose **Continue reading** for papers already in this vault, even when Zotero is closed. Click a local highlight to revise its color or note. If you edited a generated passage in Markdown, continue editing there so the plugin can preserve your changes.
+**Pick up where you left off.** Choose **Continue reading** and press **Enter** to reopen your most recent paper beside its note, even with Zotero closed. The list shows your last page, such as *Page 8 of 24*. Already open PDFs keep their position.
+
+Click a local highlight to revise its color or note. If you edited a generated passage in Markdown, continue editing there so the plugin can preserve your changes.
 
 ## Preview references without losing your place
 
@@ -70,12 +72,12 @@ Click marked text in the PDF or use **Browse highlights**. The list also works f
 
 Open **Settings → Boann → Reading**. Highlights now default to **22% opacity** so the text stays easy to read. Lower **Highlight opacity** for a lighter touch or set it to **36%** for the previous look. Turn off **Reference preview** if you prefer links to open directly.
 
-You can also choose whether the note or PDF gets focus first and set a default category for new notes. Under **Zotero**, use **Check connection** to test the local API.
+Boann remembers the last 50 papers in local storage for this vault on this device. Turn off **Remember reading progress** to clear the saved pages and stop recording them. You can also choose whether the note or PDF gets focus first and set a default category for new notes. Under **Zotero**, use **Check connection** to test the local API.
 
 ## How import works
 
 - The in-app picker copies selected PDFs of up to 512 MB to **02 Literature/Zotero/PDF**. Existing copies are left alone. Changes to the original PDF do not refresh the copy.
-- Notes begin in **02 Literature/Zotero**. You can move them within the vault. Keep their filenames unchanged.
+- Notes begin in **02 Literature/Zotero**. You can move them within the vault. Keep their filenames unchanged and unique. If several moved notes match a paper, Boann pauses updates until you resolve the conflict.
 - **Automatic import** is on by default. Boann checks for Zotero annotations when a PDF opens and once per minute while visible. Turn it off to import only when you choose **Sync annotations**.
 - Changed Zotero annotations are appended as revisions. Deletions do not propagate. Local highlights and comments stay in the vault. The original PDF and Zotero records are never edited.
 - The eight categories are Key point, Method, Result, Question, Theory, Application, Reference and Limitation. Each note includes a page link. PDF coordinates are stored separately.

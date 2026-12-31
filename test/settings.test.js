@@ -13,13 +13,15 @@ const defaults = {
 const leaf = { view: { file: { basename: 'Example - 123456ABCDEF' } } }
 
 // Load the real plugin against an in-memory host. No timers or Zotero calls.
-async function load(data = null) {
+async function load(data = null, local = null) {
   const commands = {},
     ribbons = [],
     tabs = [],
     items = {},
     calls = []
   const shown = []
+  const notices = []
+  let writes = 0
   class Menu {
     addItem(build) {
       const item = {
@@ -61,7 +63,11 @@ async function load(data = null) {
         Object.assign(this, { app, plugin })
       }
     },
-    Notice: class {},
+    Notice: class {
+      constructor(text) {
+        notices.push(text)
+      }
+    },
     SuggestModal: class {},
     Modal: class {},
   }
@@ -80,6 +86,15 @@ async function load(data = null) {
   Object.assign(plugin, {
     manifest: require('../manifest.json'),
     app: {
+      loadLocalStorage(key) {
+        assert.equal(key, 'foliolark-papers:reading-progress')
+        return structuredClone(local || null)
+      },
+      saveLocalStorage(key, value) {
+        assert.equal(key, 'foliolark-papers:reading-progress')
+        writes++
+        local = structuredClone(value)
+      },
       workspace: {
         on() {},
         onLayoutReady: (f) => f(),
@@ -122,8 +137,95 @@ async function load(data = null) {
     calls,
     shown,
     saved: () => data,
+    local: () => local,
+    writes: () => writes,
+    notices,
   }
 }
+
+test('Progress keeps 50 recent IDs, never paths, titles or repeated page writes', async () => {
+  const { plugin, local, writes, saved } = await load()
+  const key = (n) => n.toString(16).padStart(12, '0').toUpperCase()
+  const history = plugin.progress
+  for (let n = 1; n <= 52; n++) history.remember(key(n), 5, 20)
+  history.remember(key(52), 5, 20)
+  assert.equal(writes(), 52)
+  assert.equal(local().length, 50)
+  assert.deepEqual(local()[0], { id: key(52), page: 5, count: 20 })
+  assert.equal(local().at(-1).id, key(3))
+  history.remember(key(4), 1, 20)
+  assert.equal(local().length, 50)
+  assert.equal(local()[0].id, key(4))
+  assert.equal(saved(), null)
+  const reopened = await load(null, local())
+  assert.equal(reopened.plugin.progress.get(key(4)).page, 1)
+  assert.equal(reopened.plugin.progress.get(key(2)), undefined)
+})
+
+test('Invalid or duplicate local history can never become a page target', async () => {
+  const id = 'ABCD00112233'
+  const good = { id, page: 6, count: 10 }
+  const { plugin, local } = await load(null, [
+    null,
+    'Example',
+    { ...good, page: 0 },
+    { ...good, page: 11 },
+    { ...good, id: 'path.pdf' },
+    { ...good, page: 1.5 },
+    { ...good, page: '1#page=2' },
+    { ...good, count: Infinity },
+    { ...good, path: 'Example.pdf' },
+    { ...good, page: 8 },
+  ])
+  plugin.progress.remember('AABBCCDDEEFF', 2, 2)
+  assert.deepEqual(local(), [{ id: 'AABBCCDDEEFF', page: 2, count: 2 }, good])
+  assert.equal((await load(null, { id })).plugin.progress.rows.length, 0)
+})
+
+test('Turning progress off locally clears positions immediately, even after reload', async () => {
+  const { plugin, tabs, saved, local } = await load()
+  const id = 'AABBCCDDEEFF'
+  plugin.progress.remember(id, 7, 10)
+  const setting = tabs[0]
+    .getSettingDefinitions()[0]
+    .items.find((s) => s.name === 'Remember reading progress')
+  const toggle = {
+    setValue(value) {
+      this.value = value
+      return this
+    },
+    onChange(handler) {
+      this.change = handler
+      return this
+    },
+  }
+  setting.render({ addToggle: (fn) => fn(toggle) })
+  assert.equal(toggle.value, true)
+  toggle.change(false)
+  assert.equal(plugin.progress.get(id), undefined)
+  plugin.progress.remember(id, 8, 10)
+  assert.deepEqual(local(), { enabled: false })
+  assert.equal(saved(), null)
+  assert.equal((await load(null, local())).plugin.progress.enabled, false)
+  toggle.change(true)
+  assert.deepEqual(local(), [])
+})
+
+test('Local storage failure does not block reading or report a false deletion', async () => {
+  const { plugin, notices } = await load()
+  plugin.app.saveLocalStorage = () => {
+    throw Error('Unavailable')
+  }
+  const id = 'AABBCCDDEEFF'
+  plugin.progress.remember(id, 4, 7)
+  plugin.progress.remember(id, 5, 7)
+  assert.equal(notices.length, 1)
+  assert.match(notices[0], /session/)
+  plugin.progress.setEnabled(false)
+  assert.equal(plugin.progress.enabled, true)
+  assert.equal(plugin.progress.get(id).page, 5)
+  assert.match(notices[1], /local storage/)
+})
 
 test('one menu and existing commands route to the same actions', async () => {
   const { plugin, commands, ribbons, items, calls, shown } = await load()
