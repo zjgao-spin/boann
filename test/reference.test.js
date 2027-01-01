@@ -428,7 +428,7 @@ test('Group members share one page read, isolate misses, and navigate only on an
   assert.equal(third.body.text, 'A sample reference entry 3.')
   assert.deepEqual(
     third.footer.buttons.map((b) => b.text),
-    ['Open page', 'Copy reference'],
+    ['Open page', 'Copy reference', 'Save'],
   )
   third.footer.buttons[0].onclick()
   assert.equal(actions.length, 1)

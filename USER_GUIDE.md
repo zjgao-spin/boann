@@ -34,7 +34,7 @@ The PDF copy goes into `02 Literature/Zotero/PDF`. The matching note starts in `
 
 Choose **Boann → Continue reading** and press **Enter** to reopen your most recent paper and its note. To resume another paper, search by filename. The list shows the last page you read, for example *Page 8 of 24*. This works offline.
 
-When you reopen a closed PDF through Boann, it starts on the saved page. An open tab keeps its current position. Clicking a highlight still takes you directly to that passage. Papers without saved progress appear below recent ones in order of file modification.
+When you reopen a closed PDF through Boann, it starts on the saved page. An open tab keeps its current position. Clicking a highlight takes you directly to that passage. If you return to page 1, the list remembers page 1 too. Papers without saved progress appear below recent ones in order of file modification.
 
 ## Open from Zotero on Mac
 
@@ -47,6 +47,16 @@ When you reopen a closed PDF through Boann, it starts on the saved page. An open
 
 If setup cannot identify one default Zotero profile or detects a reader override, it stops without replacing your choice. Use **Open paper from Zotero** in Obsidian while you check the profile. If a setup link expires, start again from **Set up**. Keep the generated script private.
 
+## Preview a figure or table
+
+Click **Fig. 2**, **Figure 3** or **Table 1** in the paper. Boann shows one preview beside the text. Click the detail you want to enlarge, or choose **Zoom in** and scroll. Choose **Fit** to see the original crop again. Press **Esc** to close.
+
+Boann checks the linked page first, then the current page, up to six pages on either side and the final four pages. It uses caption text and page layout to estimate the crop. Two-column layouts, split tables, rotated pages and scans can make the result incomplete. If only the link is available, choose **View source** to inspect the page in the card.
+
+### Back to reading
+
+Choose **Open page** in a figure, table or reference card to see the surrounding text. Click **Back to p. 6** to return to your previous reading position on page 6. The button shows your own page number. A new jump replaces the previous shortcut. Choose **×** to dismiss it.
+
 ## Preview a reference
 
 Click an in-text citation such as **[12]** in a PDF opened through Boann. The reference appears in a card beside the page. Press **Esc** or click outside to dismiss it. Choose **Open page** only when you want to move to the bibliography.
@@ -57,7 +67,15 @@ Choose **Copy reference** to copy the selected entry. Boann uses the printed ref
 
 When available, choose **DOI**, **PubMed**, **arXiv** or a website name below the text to open it in a browser. Boann reads identifiers and embedded links from that entry. It performs no online lookup, so some entries have no link.
 
-Boann recognizes common internal citation links. For selectable bracketed numbers without links, it looks for a numbered bibliography in the final 16 pages. Scans, unusual numbering and groups larger than 100 entries may not resolve. You can disable **Reference preview** in the reading settings to restore the standard behavior.
+Boann recognizes common internal citation links. For selectable bracketed numbers without links, it looks for a numbered bibliography in the final 16 pages. Scans, unusual numbering and groups larger than 100 entries may not resolve. Turn off **Reference and figure previews** under **Settings → Boann → Reading** to restore the standard behavior.
+
+## Save a reference for later
+
+1. Click a citation in the PDF. In a group like **[3–5, 8]**, select the number you want.
+2. Check the entry and choose **Save**. Boann adds one Markdown task under **To read** in the paired note. The task includes a DOI, PubMed or arXiv link when available.
+3. Click **Cited on p. 6 · Ref. 8** to return to the page that cited the paper. Check the task off when you finish reading it.
+
+Repeated saves of the same identifier or reference text leave the original task intact. **Undo** removes an accidental save. If you have edited the task, manage it directly in Markdown. **Save** is available only for readable text entries with a matching note. It does not download the cited paper, look up metadata online or add items to Zotero.
 
 ## Try a highlight
 
@@ -101,7 +119,7 @@ Open **Settings → Boann**.
 | Reading | Remember reading progress | On by default. Turn off to clear saved pages for this vault on this device and stop recording progress. |
 | Reading | Default category | New comments created with **Note** start as **Key point** unless you change this setting. Picking a color overrides the default. |
 | Reading | Highlight opacity | Defaults to 22%. Lower it for lighter PDF highlights, or choose 36% for the previous appearance. |
-| Reading | Reference preview | Turn on to show a citation card without moving the current page. |
+| Reading | Reference and figure previews | Preview citations, figures and tables in one card without moving the PDF. |
 | Zotero | Automatic import | On by default. Turn it off to import annotations manually with **Sync annotations**. |
 | Zotero | Local connection | Click **Check connection** to test read-only access to Zotero’s local API. |
 | Zotero | Open from Zotero (Mac) | Set up double-click opening or restore your earlier PDF reader. |

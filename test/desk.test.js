@@ -96,6 +96,43 @@ test('Only local attachment and annotation read routes are accepted', async () =
   ])
     await assert.rejects(getLocal(route), /Unsupported/)
 })
+test('Zotero reads use only the local API without proxy, credentials or writes', async () => {
+  const requests = []
+  const host = {
+    ...sandbox,
+    module: {},
+    require(name) {
+      if (name !== 'child_process') return sandbox.require(name)
+      return {
+        execFile(tool, args, options, done) {
+          requests.push({ tool, args })
+          done(null, '[]')
+        },
+      }
+    },
+  }
+  vm.runInNewContext(src + '\nmodule.exports = getLocal', host)
+  const routes = [
+    '?itemType=attachment&limit=1&start=0',
+    '?itemType=attachment&limit=100&start=100',
+    '/ABCDEFGH/children?itemType=annotation&limit=100&start=0',
+    '/ABCDEFGH/file/view/url',
+  ]
+  for (const route of routes) await host.module.exports(route)
+  assert.equal(requests.length, routes.length)
+  for (const [i, { tool, args }] of requests.entries()) {
+    assert.match(tool, /curl(?:\.exe)?$/)
+    assert.deepEqual(Array.from(args), [
+      '-q',
+      '--noproxy',
+      '*',
+      '-fsS',
+      '--max-time',
+      '8',
+      'http://127.0.0.1:23119/api/users/0/items' + routes[i],
+    ])
+  }
+})
 test('Offline picker finds a saved file without starting Zotero', () => {
   const p = Object.create(Desk.prototype)
   p.app = {

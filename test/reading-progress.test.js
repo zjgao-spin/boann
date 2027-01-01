@@ -50,7 +50,12 @@ function paper(title, key, mtime) {
   }
 }
 
-function fixture() {
+function fixture(
+  history = [
+    { id, page: 7, count: 24 },
+    { id: other, page: 3, count: 10 },
+  ],
+) {
   const desk = new Desk()
   const pdf = paper('Survey', id, 1)
   const files = [
@@ -114,15 +119,13 @@ function fixture() {
       getFiles: () => files,
       getAbstractFileByPath: (path) => (path === note.path ? note : null),
     },
-    loadLocalStorage: () => [
-      { id, page: 7, count: 24 },
-      { id: other, page: 3, count: 10 },
-    ],
+    loadLocalStorage: () => history,
     saveLocalStorage() {},
   }
   desk.queue = Promise.resolve()
   desk.marks = Object.assign(Object.create(Marks.prototype), {
     app: desk.app,
+    p: desk,
     pull() {},
   })
   desk.progress = new ReadingProgress(desk)
@@ -130,7 +133,7 @@ function fixture() {
     viewer.currentPageNumber = page
     viewer.eventBus.emit('pagechanging', { pageNumber: page })
   }
-  return { desk, workspace, left, right, calls, viewer, turn }
+  return { desk, workspace, left, right, calls, viewer, turn, pdf }
 }
 
 test('Continue reading prioritizes recent reading, then file date, with page labels', () => {
@@ -183,6 +186,74 @@ test('An already open PDF keeps its actual page, pane and chosen focus', async (
   assert.equal(workspace.activeLeaf, left)
   assert.equal(viewer.currentPageNumber, 15)
   assert.equal(desk.progress.get(id).page, 15)
+})
+
+test('An existing PDF on page one takes precedence over older saved progress', async () => {
+  const { desk, left, pdf, viewer, calls } = fixture()
+  left.view.file = pdf
+  await desk.show(id)
+  desk.progress.sync(desk.marks.leaves())
+  assert.deepEqual(calls, [])
+  assert.equal(viewer.currentPageNumber, 1)
+  assert.equal(desk.progress.get(id).page, 1)
+})
+
+async function followFirstPage({ desk, left, pdf, viewer }) {
+  left.view.containerEl.ownerDocument = { defaultView: null }
+  viewer.container = { clientHeight: 500 }
+  viewer.getPageView = () => ({
+    viewport: {},
+    div: { clientHeight: 500, hasAttribute: () => true },
+  })
+  const targets = []
+  viewer.scrollPageIntoView = ({ pageNumber }) => targets.push(pageNumber)
+  await desk.marks.navigate(pdf, 1)
+  desk.progress.sync(desk.marks.leaves())
+  assert.ok(targets.includes(1))
+  assert.equal(viewer.currentPageNumber, 1)
+  assert.equal(desk.progress.get(id).page, 1)
+}
+
+test('A first-page link updates progress even when PDF.js emits no page change', async () => {
+  await followFirstPage(fixture())
+})
+
+test('A link to page one supersedes a pending resume in the same tab', async () => {
+  const view = fixture()
+  await view.desk.show(id)
+  assert.equal(view.desk.progress.get(id).page, 7)
+  await followFirstPage(view)
+  view.desk.progress.visit(view.left)
+  assert.equal(view.desk.progress.get(id).page, 1)
+})
+
+test('A slow first layout records page one while the paired note has focus', async () => {
+  const { desk, left, viewer, workspace, right } = fixture([])
+  viewer.pagesCount = 0
+  left.view.containerEl.offsetWidth = 0
+  await desk.show(id)
+  desk.progress.sync(desk.marks.leaves())
+  assert.equal(desk.progress.get(id), undefined)
+  viewer.pagesCount = 24
+  left.view.containerEl.offsetWidth = 600
+  desk.progress.sync(desk.marks.leaves())
+  assert.equal(workspace.activeLeaf, right)
+  assert.equal(desk.progress.get(id)?.page, 1)
+})
+
+test('A loading PDF cannot claim a visit after its tab closes or changes files', async () => {
+  for (const replace of [false, true]) {
+    const { desk, left, pdf, workspace } = fixture([])
+    left.view.containerEl.offsetWidth = 0
+    await desk.show(id)
+    if (replace) left.view.file = paper('Second paper', other, 2)
+    else workspace.getLeavesOfType = () => []
+    desk.progress.sync([])
+    left.view.file = pdf
+    left.view.containerEl.offsetWidth = 600
+    desk.progress.sync([left])
+    assert.equal(desk.progress.get(id), undefined)
+  }
 })
 
 test('Hidden PDF events are ignored and only one listener survives reactivation', async () => {

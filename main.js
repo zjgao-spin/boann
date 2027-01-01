@@ -366,6 +366,7 @@ class ReadingProgress {
     this.plugin = plugin
     this.rows = []
     this.watching = new Map()
+    this.targets = new WeakMap()
     this.enabled = true
     try {
       const data = plugin.app.loadLocalStorage(progressKey)
@@ -426,15 +427,28 @@ class ReadingProgress {
   clear() {
     for (const watcher of this.watching.values()) watcher.stop()
     this.watching.clear()
+    this.targets = new WeakMap()
     this.pending = null
   }
-  visit(leaf) {
+  resumeTarget(leaf, file, id) {
+    const saved = this.get(id)
+    if (!saved || saved.page === 1) return
+    // setViewState can activate the leaf before its promise resolves.
+    this.targets.set(leaf, { file, saved })
+    return { subpath: '#page=' + saved.page }
+  }
+  visit(leaf, explicitLink = false) {
     if (
       !this.enabled ||
       this.plugin.marks?.dead ||
       leaf?.view?.file?.parent?.path !== folder + '/PDF'
     )
       return
+    if (explicitLink) {
+      this.targets.delete(leaf)
+      const watcher = this.watching.get(leaf)
+      if (watcher) watcher.initial = undefined
+    }
     this.pending = { leaf, file: leaf.view.file }
     this.observe(leaf)
   }
@@ -450,7 +464,19 @@ class ReadingProgress {
         this.watching.delete(leaf)
       }
     }
-    if (this.pending && !leaves.includes(this.pending.leaf)) this.pending = null
+    // The paired note can take focus while a new PDF is still zero-width.
+    // Keep the visit until layout completes, unless its tab closed or changed.
+    if (this.pending) {
+      const { leaf, file } = this.pending
+      if (
+        leaf.view?.file !== file ||
+        (!leaves.includes(leaf) &&
+          !this.plugin.app.workspace.getLeavesOfType('pdf').includes(leaf))
+      ) {
+        this.targets.delete(leaf)
+        this.pending = null
+      }
+    }
     for (const leaf of leaves) this.observe(leaf)
   }
   observe(leaf) {
@@ -480,23 +506,25 @@ class ReadingProgress {
   }
   watch(leaf, viewer, file, id) {
     const marks = this.plugin.marks
-    const page = viewer.currentPageNumber,
-      saved = this.get(id)
+    const page = viewer.currentPageNumber
+    const target = this.targets.get(leaf)
+    this.targets.delete(leaf)
     const watcher = {
       viewer,
       file,
       page,
-      // PDF.js can report page 1 on several focus events while the host
-      // applies a subpath. Protect the target until the first real turn.
+      // Page 1 is provisional only if Boann requested a native resume.
       initial:
-        page === 1 && saved?.count === viewer.pagesCount
-          ? saved.page
+        page === 1 &&
+        target?.file === file &&
+        target.saved.count === viewer.pagesCount
+          ? target.saved.page
           : undefined,
       stop: () => {},
       update: () => {
         if (
           marks.dead ||
-          leaf.view.file !== file ||
+          leaf.view?.file !== file ||
           !leaf.view.containerEl.offsetWidth ||
           marks.viewer(leaf) !== viewer ||
           this.watching.get(leaf) !== watcher ||
@@ -660,9 +688,9 @@ class PaperSettings extends PluginSettingTab {
             },
           },
           {
-            name: 'Reference preview',
-            desc: 'Click a citation such as [12] or [3–5, 8] to see the references beside the text. Press Esc to close.',
-            aliases: ['citation', 'bibliography'],
+            name: 'Reference and figure previews',
+            desc: 'Click [12], Fig. 2 or Table 1 to preview it without leaving the page. Press Esc to close.',
+            aliases: ['citation', 'bibliography', 'table', 'reference preview'],
             control: {
               type: 'toggle',
               key: 'referencePreview',
@@ -1240,14 +1268,13 @@ module.exports = class ReadingDesk extends Plugin {
     if (!openPDF) {
       // Use the native PDF target once, at open. Never schedule a second
       // scroll that could override an explicit page link or a user gesture.
-      const page = this.progress?.get(id)?.page
       await left.setViewState(
         {
           type: 'pdf',
           state: { file: pdf.path },
           active: true,
         },
-        page > 1 ? { subpath: '#page=' + page } : undefined,
+        this.progress?.resumeTarget(left, pdf, id),
       )
     }
     await w.revealLeaf(left)
@@ -1465,8 +1492,70 @@ class Comment extends Modal {
     update()
   }
 }
-// Reference links in a PDF use named destinations rather than web URLs.
-// Restrict interception to bibliographic names or an actual bracketed number.
+// Keep figure destinations separate from numbered bibliography links.
+function figureKey(href) {
+  if (!href?.startsWith('#')) return
+  try {
+    const name = decodeURIComponent(href.slice(1))
+    const match = name.match(
+      /(?:^|[._:-])(fig(?:ure)?|tbl|tab(?:le)?)[._:-]?(s?\d{1,4}|[ivxl]{1,6})$/i,
+    )
+    if (match)
+      return {
+        name,
+        kind: /^fig/i.test(match[1]) ? 'Figure' : 'Table',
+        number: match[2].replace(/^0+(?=\d)/, '').toUpperCase(),
+      }
+  } catch {}
+}
+
+// PDF.js can split the label, period and number into separate text nodes.
+// Hit-test each fragment and reject unrelated lines or adjacent columns.
+function printedFigure(doc, runs, text, x, y, box) {
+  text = text.replace(/[０-９]/g, (c) => String(c.charCodeAt(0) - 0xff10))
+  const pattern =
+    /(?:\b(fig(?:ure)?|tab(?:le)?|tbl)\.?|([图圖表]))\s*(s?\d{1,4}(?:\.\d{1,3})*|[ivxl]{1,6})(?:[a-h](?=[^a-z]|$))?(?![a-z0-9]|\.\d)/gi
+  let i = 0
+  for (const hit of text.matchAll(pattern)) {
+    const end = hit.index + hit[0].length
+    while (runs[i + 1]?.start <= hit.index) i++
+    let found = false,
+      last
+    for (let j = i; j < runs.length && runs[j].start < end; j++) {
+      const { node, start } = runs[j]
+      const range = doc.createRange()
+      range.setStart(node, Math.max(0, hit.index - start))
+      range.setEnd(node, Math.min(node.nodeValue.length, end - start))
+      const r = range.getBoundingClientRect()
+      if (!r.width || !r.height) continue
+      if (
+        last &&
+        (Math.abs(last.top - r.top) > r.height * 0.7 ||
+          Math.abs(r.left - last.right) > r.height * 1.6)
+      ) {
+        found = false
+        break
+      }
+      last = r
+      found ||= box
+        ? r.left < box.right &&
+          r.right > box.left &&
+          r.top < box.bottom &&
+          r.bottom > box.top
+        : x >= r.left - 1 &&
+          x <= r.right + 1 &&
+          y >= r.top - 1 &&
+          y <= r.bottom + 1
+    }
+    if (found)
+      return {
+        kind:
+          /^fig/i.test(hit[1]) || /[图圖]/.test(hit[2]) ? 'Figure' : 'Table',
+        number: hit[3].toUpperCase(),
+      }
+  }
+}
+
 function nonReferenceLink(href) {
   return /^#(?:page=|(?:.*[._:-])?(?:fig(?:ure)?|tbl|table|tab|sec(?:tion)?|eq(?:uation)?|appendix|footnote|fn)[._:-]?\d)/i.test(
     href,
@@ -1820,7 +1909,7 @@ function printedCitation(doc, page, event, link, key, selection = {}) {
     y = event.clientY
   const runs = []
   let text = ''
-  const layer = page.querySelector('.textLayer')
+  const layer = page.querySelector?.('.textLayer')
   if (!layer) return null
   // PDF search highlights can split one span into nested text nodes.
   const walker = doc.createTreeWalker(layer, 4 /* SHOW_TEXT */)
@@ -1852,6 +1941,10 @@ function printedCitation(doc, page, event, link, key, selection = {}) {
     }
     runs.push({ node, start: text.length })
     text += node.nodeValue
+  }
+  if (!key) {
+    selection.figure = printedFigure(doc, runs, text, x, y, box)
+    if (selection.figure) return null
   }
   let i = 0
   for (const hit of citationGroups(text, !!key)) {
@@ -2045,6 +2138,166 @@ function referenceLinks(text, urls = []) {
     .filter(Boolean)
 }
 
+// PDF.js supplies text runs, not figure boxes. Group nearby runs on a
+// baseline but keep a journal gutter and separate table cells intact.
+function figureLines(items, width, height) {
+  const rows = []
+  const parts = items.filter(
+    (t) =>
+      t.text &&
+      t.h > 0 &&
+      t.w >= 0 &&
+      t.x >= 0 &&
+      t.x < width &&
+      t.y > 0 &&
+      t.y <= height,
+  )
+  for (const t of parts.sort((a, b) => a.y - b.y)) {
+    const start = rows.at(-1)?.[0]
+    if (!start || t.y - start.y > start.h * 0.42) rows.push([])
+    rows.at(-1).push(t)
+  }
+  const lines = []
+  for (const row of rows) {
+    let line
+    for (const t of row.sort((a, b) => a.x - b.x)) {
+      const gap = t.x - line?.right
+      const gutter = line?.right < width / 2 && t.x >= width / 2
+      if (!line || gap > Math.min((gutter ? 0.75 : 1.4) * t.h, width * 0.025)) {
+        line = { left: t.x, right: t.x + t.w, y: t.y, h: t.h, text: t.text }
+        lines.push(line)
+      } else {
+        if (gap > t.h * 0.12 || t.spaceBefore || line.spaceAfter)
+          line.text += ' '
+        line.text += t.text
+        line.right = Math.max(line.right, t.x + t.w)
+      }
+      line.spaceAfter = t.spaceAfter
+    }
+  }
+  return lines
+}
+function figureLabel(text) {
+  const match = text
+    .normalize('NFKC')
+    .match(
+      /^(fig(?:ure)?\.?|tab(?:le)?\.?|tbl\.?|图|圖|表)\s*(S?\d+(?:\.\d+)*[a-z]?|[IVXLCDM]+)(?![\da-z])\s*(.*)$/i,
+    )
+  if (!match) return null
+  // A sentence starting “Figure 2 shows …” is a mention, not a caption.
+  const tail = match[3].replace(/^\([a-z]\)\s*/i, '')
+  if (
+    /^(?:[,;)]|[-–—]\s*\d|(?:and|or|shows?|lists?|illustrates?|summari[sz]es?|demonstrates?|compares?|reveals?|displays?|provides?|indicates?|reports?|presents?|contains?|depicts?|gives?|is|are|was|were|can|has|in|of|above|below)\b|中|所示|显示|展示|给出|列出|和)/i.test(
+      tail,
+    )
+  )
+    return null
+  return {
+    kind: /^(?:f|图|圖)/i.test(match[1]) ? 'Figure' : 'Table',
+    number: match[2].toUpperCase(),
+  }
+}
+function figureRegion(items, width, height, kind, number, point = null) {
+  if (!(width > 0 && height > 0) || !Number.isFinite(width + height))
+    return null
+  const lines = figureLines(items, width, height)
+  const matches = []
+  const mid = width / 2
+  for (const title of lines) {
+    const label = figureLabel(title.text)
+    if (label?.kind !== kind || label.number !== String(number).toUpperCase())
+      continue
+    const { h, y } = title
+    const right = title.left >= mid - 1
+    const split =
+      right ||
+      (title.right <= mid &&
+        lines.some(
+          (t) =>
+            t.left >= mid &&
+            t.right - t.left > width * 0.16 &&
+            Math.abs(t.y - y) < height * 0.35,
+        ))
+    const left = right ? mid : 0
+    const edge = split && !right ? mid : width
+    const column = lines.filter((t) => t.left >= left - 1 && t.left < edge)
+    // Refuse a reference embedded halfway through a line.
+    if (column.some((t) => t.left < title.left && Math.abs(t.y - y) < h * 0.45))
+      continue
+    let last = title,
+      caption = title.text
+    for (const t of column) {
+      if (t.y <= last.y + h * 0.5) continue
+      if (
+        t.y - last.y > h * 1.65 ||
+        t.y - y > h * 15 ||
+        Math.abs(t.h - h) > h * 0.25 ||
+        figureLabel(t.text) ||
+        (Math.abs(t.left - title.left) > h * 4 &&
+          Math.abs(t.left + t.right - title.left - title.right) > h * 4) ||
+        column.some((s) => s !== t && Math.abs(s.y - t.y) < h * 0.4) ||
+        (/[.!?。]$/.test(last.text) &&
+          last.right - last.left < (edge - left) * 0.55)
+      )
+        break
+      caption += ' ' + t.text
+      last = t
+    }
+    // Axis labels and data cells lie inside the visual. Long prose lines
+    // or a neighbouring caption mark its outer edge instead.
+    const boundary = (t) =>
+      figureLabel(t.text) ||
+      ((t.right - t.left > (edge - left) * 0.45 ||
+        (Math.abs(t.left - title.left) < h &&
+          /[.?!。]$/.test(t.text) &&
+          t.text.split(/\s+/).length >= 4)) &&
+        t.text.length >= 22 &&
+        !column.some((s) => s !== t && Math.abs(s.y - t.y) < h * 0.4))
+    const above = column.filter((t) => t.y < y - h * 0.5).reverse()
+    const below = column.filter((t) => t.y > last.y + h * 0.5)
+    const prev = above.find(boundary),
+      next = below.find(boundary)
+    const anchor =
+      Number.isFinite(point?.y) &&
+      (point.x == null || (point.x >= left - h && point.x <= edge + h))
+    let top = Math.max(0, y - h * 1.65)
+    let bottom = Math.min(height, last.y + h * 0.85)
+    const before = Math.max(0, y - height * 0.65, prev ? prev.y + h * 0.4 : 0)
+    const after = Math.min(
+      height,
+      last.y + height * 0.65,
+      next ? next.y - next.h * 1.3 : height,
+    )
+    // Tables conventionally open with a heading. A label in the top
+    // margin can also introduce a figure if there is no room above it.
+    const heading =
+      y < height * 0.13 && after - last.y > Math.max(1.5 * (y - before), h * 6)
+    if (kind === 'Table' || heading) {
+      bottom = after
+      const cells = below.filter((t) => t.y < after && t.y < height * 0.97)
+      if (kind === 'Table' && cells.length >= 2)
+        bottom = Math.min(after, cells.at(-1).y + h * 2)
+    } else {
+      top = before
+      if (anchor && point.y >= before && point.y < y - h * 4)
+        top = Math.max(before, point.y - h)
+    }
+    if (bottom - top < last.y - y + h * 4) continue
+    const crop = {
+      x: left,
+      y: top,
+      width: edge - left,
+      height: bottom - top,
+      caption,
+    }
+    const near = anchor && point.y >= top - h && point.y <= bottom + h
+    matches.push({ crop, near })
+  }
+  const anchored = matches.filter((m) => m.near)
+  if (anchored.length === 1) return anchored[0].crop
+  return matches.length === 1 ? matches[0].crop : null
+}
+
 // Match only web annotations inside the selected entry. The page may have
 // a second column of links on the very same baselines.
 function referenceURLs(lines, annotations, vp) {
@@ -2109,13 +2362,98 @@ class ReferencePreview {
   check() {
     const s = this.active
     if (s && !this.current(s)) this.close()
+    const back = this.returnPoint
+    if (back && !this.canReturn(back)) this.clearReturn()
+  }
+  canReturn(back) {
+    return (
+      this.returnPoint === back &&
+      !this.marks.dead &&
+      back.leaf.view?.file === back.file &&
+      !!back.leaf.view.containerEl.offsetWidth &&
+      this.marks.viewer(back.leaf)?.pdfDocument === back.pdf &&
+      back.el.isConnected !== false
+    )
+  }
+  clearReturn() {
+    this.returnPoint?.el.remove()
+    this.returnPoint = null
+  }
+  openPage(s, page, destArray) {
+    if (!this.current(s)) return
+    const viewer = this.marks.viewer(s.leaf)
+    const pane = viewer.container
+    const source = viewer.currentPageNumber || s.sourcePage
+    const frame = () =>
+      viewer.getPageView?.(source - 1)?.div?.getBoundingClientRect()
+    const rect = frame()
+    const box = pane?.getBoundingClientRect?.()
+    const top = pane?.scrollTop,
+      left = pane?.scrollLeft
+    this.close()
+    this.clearReturn()
+    viewer.scrollPageIntoView({ pageNumber: page, destArray })
+    const parent = s.leaf.view.containerEl
+    if (!parent.createDiv || !pane) return
+    const el = parent.createDiv({
+      cls: 'boann-return',
+      attr: { role: 'group', 'aria-label': 'Return to reading' },
+    })
+    const back = (this.returnPoint = {
+      el,
+      leaf: s.leaf,
+      file: s.file,
+      pdf: s.pdf,
+      doc: s.doc,
+    })
+    const jump = el.createEl('button', {
+      text: 'Back to p. ' + source,
+      attr: { title: 'Back to reading' },
+    })
+    const dismiss = el.createEl('button', {
+      attr: { 'aria-label': 'Dismiss return shortcut', title: 'Dismiss' },
+    })
+    require('obsidian').setIcon(dismiss, 'x')
+    dismiss.onclick = () => {
+      if (this.returnPoint === back) this.clearReturn()
+    }
+    jump.onclick = () => {
+      if (this.returnPoint !== back) return
+      if (!this.canReturn(back)) return this.clearReturn()
+      this.clearReturn()
+      viewer.scrollPageIntoView({ pageNumber: source })
+      // Preserve the same point on the source page after zoom or resizing.
+      const now = frame(),
+        bounds = pane.getBoundingClientRect?.()
+      if (
+        rect?.width &&
+        rect.height &&
+        now?.width &&
+        now.height &&
+        box &&
+        bounds
+      ) {
+        pane.scrollTop +=
+          now.top -
+          bounds.top +
+          ((box.top - rect.top) * now.height) / rect.height
+        pane.scrollLeft +=
+          now.left -
+          bounds.left +
+          ((box.left - rect.left) * now.width) / rect.width
+      } else {
+        if (Number.isFinite(top)) pane.scrollTop = top
+        if (Number.isFinite(left)) pane.scrollLeft = left
+      }
+      this.marks.p?.progress?.visit(s.leaf, true)
+    }
   }
   current(s) {
     return (
       this.active === (s.group || s) &&
       (!s.group || s.group.children.includes(s)) &&
       !this.marks.dead &&
-      s.leaf.view.file === s.file &&
+      s.leaf.view?.file === s.file &&
       !!s.leaf.view.containerEl.offsetWidth &&
       this.marks.viewer(s.leaf)?.pdfDocument === s.pdf
     )
@@ -2150,25 +2488,34 @@ class ReferencePreview {
     const pdf = this.marks.viewer(leaf)?.pdfDocument
     if (!pdf) return
     const href = link?.getAttribute('href')
-    if (
-      link &&
-      (!href?.startsWith('#') ||
-        nonReferenceLink(href) ||
-        /^#(?:fig(?:ure)?|table|section|eq(?:uation)?)[._:-]/i.test(href))
-    )
-      return
+    if (link && !href?.startsWith('#')) return
+    const hint = figureKey(href)
+    const excluded =
+      nonReferenceLink(href) ||
+      /^#(?:fig(?:ure)?|table|section|eq(?:uation)?)[._:-]/i.test(href)
+    if (excluded && !hint && !/^#(?:page=|fig|tab|tbl)/i.test(href)) return
     const key = citationKey(href)
     const selection = {}
     const numbers = printedCitation(doc, page, event, link, key, selection)
-    if (!key && !numbers) return
-    const members = referenceMembers(numbers || [key.number], key, link)
+    const figure =
+      selection.figure ||
+      (hint && link.getBoundingClientRect().width > 0 ? hint : null)
+    if (!figure && (excluded || (!key && !numbers))) return
     event.preventDefault()
     event.stopImmediatePropagation()
-    this.show({
+    const base = {
       doc,
       leaf,
       pdf,
       file: leaf.view.file,
+      sourcePage: Number(page.dataset.pageNumber),
+      x: event.clientX,
+      y: event.clientY,
+    }
+    if (figure) return this.show({ ...base, figure, link, name: hint?.name })
+    const members = referenceMembers(numbers || [key.number], key, link)
+    this.show({
+      ...base,
       ...members[0],
       members,
       selected: Math.max(
@@ -2177,9 +2524,6 @@ class ReferencePreview {
           (m) => m.number === (selection.number || key?.number),
         ),
       ),
-      sourcePage: Number(page.dataset.pageNumber),
-      x: event.clientX,
-      y: event.clientY,
     })
   }
   place(s) {
@@ -2212,20 +2556,29 @@ class ReferencePreview {
   show(s) {
     this.close()
     this.active = s
+    const title = s.figure
+      ? s.figure.kind + ' ' + s.figure.number
+      : s.number
+        ? 'Reference ' + s.number
+        : 'Reference'
     const el = (s.el = s.doc.body.createDiv({
-      cls: 'boann-ref',
-      attr: { role: 'region', 'aria-label': 'Reference preview' },
+      cls: s.figure ? 'boann-ref boann-figure' : 'boann-ref',
+      attr: {
+        role: 'region',
+        'aria-label': s.figure ? title + ' preview' : 'Reference preview',
+      },
     }))
     const header = el.createDiv('boann-ref-head')
     s.label = header.createEl('strong', {
-      text: s.number ? 'Reference ' + s.number : 'Reference',
+      text: title,
     })
     s.pageLabel = header.createSpan()
     const close = header.createEl('button', {
-      attr: { 'aria-label': 'Close reference preview', title: 'Close (Esc)' },
+      attr: { 'aria-label': 'Close preview', title: 'Close (Esc)' },
     })
     require('obsidian').setIcon(close, 'x')
     close.onclick = () => this.close()
+    if (s.figure) return this.showFigure(s)
     if (s.members?.length > 1) {
       s.pages = new Map()
       s.nav = el.createDiv({
@@ -2440,22 +2793,13 @@ class ReferencePreview {
     })
     go.onclick = () => {
       if (!this.current(s)) return
-      this.close()
-      const viewer = this.marks.viewer(s.leaf)
-      if (!entry && resolved)
-        viewer.scrollPageIntoView({
-          pageNumber: page,
-          destArray: resolved.dest,
-        })
+      if (!entry && resolved) this.openPage(s, page, resolved.dest)
       else {
         const [x, y] = vp.convertToPdfPoint(
           Math.max(0, entry.x - 6),
           Math.max(0, entry.y - 20),
         )
-        viewer.scrollPageIntoView({
-          pageNumber: page,
-          destArray: [null, { name: 'XYZ' }, x, y, null],
-        })
+        this.openPage(s, page, [null, { name: 'XYZ' }, x, y, null])
       }
     }
     if (entry?.text) {
@@ -2472,6 +2816,39 @@ class ReferencePreview {
       this.place(s)
       const links = await this.entryLinks(entry, data, following)
       if (!this.current(s)) return
+      const compact = referenceWithoutIdentifier(entry.text, links)
+      if (compact !== entry.text) s.body.setText(compact)
+      const save = s.footer.createEl('button', {
+        text: 'Save',
+        cls: 'boann-ref-save',
+        attr: {
+          title: 'Save for later in the reading note',
+          'aria-label': 'Save reference for later',
+        },
+      })
+      save.onclick = async () => {
+        if (save.disabled || !this.current(s)) return
+        save.disabled = true
+        try {
+          const added = await this.marks.saveReference(s.file, {
+            number: entry.number || s.number,
+            text: entry.text,
+            page: s.sourcePage,
+            links,
+          })
+          if (!this.current(s)) return
+          save.setText('Saved')
+          save.setAttribute('aria-label', 'Reference saved')
+          if (!added) new Notice('Already saved in this note.')
+        } catch (e) {
+          save.disabled = false
+          new Notice(
+            e.code
+              ? 'Could not update the reading note. Check vault permissions.'
+              : e.message,
+          )
+        }
+      }
       if (links.length) {
         const row = s.body.createDiv('boann-ref-links')
         for (const { label, href } of links) {
@@ -2513,6 +2890,162 @@ class ReferencePreview {
     }
     if (this.current(s)) this.place(s)
   }
+  async showFigure(s) {
+    s.body = s.el.createDiv({
+      cls: 'boann-ref-body',
+      attr: { 'aria-live': 'polite' },
+      text: 'Finding ' + s.figure.kind.toLowerCase() + '…',
+    })
+    s.footer = s.el.createDiv('boann-ref-footer')
+    this.place(s)
+    try {
+      const resolved = s.link ? await this.linked(s).catch(() => null) : null
+      if (!this.current(s)) return
+      const match = await this.findFigure(s, resolved)
+      if (!this.current(s)) return
+      if (!match) {
+        s.body.setText(
+          'No matching caption nearby. Try the PDF’s original link or search for the caption.',
+        )
+        return
+      }
+      const { page, data, region } = match
+      const { vp, target } = data
+      s.pageLabel.setText('p. ' + page)
+      const go = s.footer.createEl('button', {
+        text: 'Open page',
+        cls: 'boann-ref-go',
+      })
+      go.onclick = () => {
+        if (!region) return this.openPage(s, page, resolved.dest)
+        const [x, y] = vp.convertToPdfPoint(region.x, region.y)
+        this.openPage(s, page, [null, { name: 'XYZ' }, x, y, null])
+      }
+      if (region) await this.drawFigure(s, target, region)
+      else {
+        s.body.setText(
+          'Could not isolate the caption. View the linked page here or open it in the reader.',
+        )
+        const source = s.footer.createEl('button', { text: 'View source' })
+        source.onclick = async () => {
+          if (!this.current(s)) return
+          source.remove()
+          s.body.empty()
+          try {
+            await this.pagePreview(
+              s,
+              target,
+              vp,
+              referencePoint(vp, resolved.dest),
+            )
+          } catch {
+            if (this.current(s))
+              s.body.setText(
+                'Preview unavailable. Choose Open page to see the original.',
+              )
+          }
+          if (this.current(s)) this.place(s)
+        }
+      }
+    } catch {
+      if (this.current(s))
+        s.body.setText('Preview unavailable. Check the original PDF.')
+    } finally {
+      if (this.current(s)) this.place(s)
+    }
+  }
+  async findFigure(s, resolved) {
+    const { kind, number } = s.figure
+    const pages = new Set()
+    if (resolved) pages.add(resolved.page)
+    // Figures often follow the first mention or appear after the references.
+    // Keep the lookup bounded, with only one text request in flight.
+    pages.add(s.sourcePage)
+    for (let n = 1; n <= 6; n++) {
+      if (s.sourcePage + n <= s.pdf.numPages) pages.add(s.sourcePage + n)
+      if (s.sourcePage > n) pages.add(s.sourcePage - n)
+    }
+    for (let i = s.pdf.numPages; i > Math.max(0, s.pdf.numPages - 4); i--)
+      pages.add(i)
+    let fallback
+    for (const page of pages) {
+      if (!this.current(s)) return
+      const data = await this.readPage(s, page).catch(() => null)
+      if (!this.current(s)) return
+      if (!data) continue
+      const direct = page === resolved?.page
+      const point = direct ? referencePoint(data.vp, resolved.dest) : null
+      const region = figureRegion(
+        data.items,
+        data.vp.width,
+        data.vp.height,
+        kind,
+        number,
+        point,
+      )
+      if (region) return { page, data, region }
+      if (direct) fallback = { page, data }
+    }
+    return fallback
+  }
+  async drawFigure(s, page, region) {
+    const { x, y, width, height, caption } = region
+    const scale = Math.min(4, 2400 / width, 2400 / height)
+    if (
+      !(scale > 0 && width > 0 && height > 0) ||
+      !Number.isFinite(x + y + width + height)
+    )
+      throw Error('Invalid figure dimensions')
+    const view = page.getViewport({ scale })
+    s.body.empty()
+    const box = s.body.createDiv({
+      cls: 'boann-ref-image boann-figure-frame',
+      attr: { tabindex: '0', 'aria-label': 'Scroll preview' },
+    })
+    const canvas = box.createEl('canvas', {
+      attr: { role: 'img', 'aria-label': caption },
+    })
+    canvas.width = Math.ceil(width * scale)
+    canvas.height = Math.ceil(height * scale)
+    // Draw only the crop. The main PDF viewer keeps its scroll and zoom.
+    const task = (s.task = page.render({
+      canvasContext: canvas.getContext('2d'),
+      viewport: view,
+      // Hidden windows suspend animation frames. PDF.js can still render
+      // to an offscreen canvas using its non-interactive rendering path.
+      intent: s.doc?.hidden ? 'print' : 'display',
+      transform: [1, 0, 0, 1, -x * scale, -y * scale],
+      annotationMode: 0,
+    }))
+    await task.promise
+    if (!this.current(s)) return
+    s.task = null
+    const zoom = s.footer.createEl('button', {
+      text: 'Zoom in',
+      attr: { 'aria-pressed': 'false' },
+    })
+    let enlarged = false
+    const toggle = (fx, fy) => {
+      if (!this.current(s)) return
+      enlarged = !enlarged
+      box.classList.toggle('is-zoomed', enlarged)
+      zoom.setText(enlarged ? 'Fit' : 'Zoom in')
+      zoom.setAttribute('aria-pressed', String(enlarged))
+      this.place(s)
+      box.scrollLeft = enlarged
+        ? canvas.clientWidth * fx - box.clientWidth / 2
+        : 0
+      box.scrollTop = enlarged
+        ? canvas.clientHeight * fy - box.clientHeight / 2
+        : 0
+    }
+    zoom.onclick = () => toggle(0.5, 0.5)
+    canvas.onclick = (event) =>
+      toggle(
+        event.offsetX / canvas.clientWidth,
+        event.offsetY / canvas.clientHeight,
+      )
+  }
   async pagePreview(s, page, vp, point) {
     // Render independently of the live viewer. Limit the backing bitmap
     // even when a PDF declares a very large page size.
@@ -2545,6 +3078,155 @@ class ReferencePreview {
   }
 }
 
+// Compact a trailing identifier only when the identical link is available
+// beside the reference. Copy reference still preserves the original text.
+function referenceWithoutIdentifier(text, links) {
+  if (!links?.length || !text) return text
+  const match = text.match(
+    /\s+(?:(?:doi\s*:\s*)?(?:https?:\/\/\S+|10\.\d{4,9}\/\S+)|PMID\s*[:#]?\s*\d+\.?|arxiv\s*:\s*\S+)\s*$/i,
+  )
+  if (!match || !match.index) return text
+  const id = referenceLinks(match[0])[0]
+  if (!id || id.label === 'Source' || !links.some((l) => l.href === id.href))
+    return text
+  return text.slice(0, match.index).trimEnd() || text
+}
+
+// A reading-list item is a normal Markdown task, with no sidecar or hidden ID.
+function readingTask(pdf, { text, links = [], page, number }) {
+  const stable = (links) => links.find((l) => l.label !== 'Source')
+  const link =
+    stable(
+      referenceLinks(
+        '',
+        links.map((l) => l.href),
+      ),
+    ) || stable(referenceLinks(text))
+  const body = plain(
+    referenceWithoutIdentifier(text, link ? [link] : []),
+  ).replace(/([`#=])/g, '\\$1')
+  if (
+    !body ||
+    !Number.isSafeInteger(page) ||
+    page < 1 ||
+    !pdf?.path ||
+    /[\x00-\x1f\[\]#|]/.test(pdf.path)
+  )
+    throw Error('Could not save this reference with a page link.')
+  const url = link?.href.replace(/\(/g, '%28').replace(/\)/g, '%29')
+  const source = url ? ' · [' + link.label + '](' + url + ')' : ''
+  const label =
+    'Cited on p. ' +
+    page +
+    (Number.isSafeInteger(number) && number > 0 ? ' · Ref. ' + number : '')
+  const line =
+    '- [ ] ' +
+    body +
+    source +
+    ' · [[' +
+    pdf.path +
+    '#page=' +
+    page +
+    '|' +
+    label +
+    ']]'
+  return { body, source, line }
+}
+
+function readingListInsert(before, task) {
+  const nl = before.includes('\r\n') ? '\r\n' : '\n'
+  const key = (s) =>
+    s.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim()
+  const body = key(task.body),
+    source = key(task.source)
+  let at, fence, block
+  for (const match of before.matchAll(/^[^\r\n]+/gm)) {
+    const line = match[0]
+    // A heading in frontmatter, a comment or a Markdown example is not a list.
+    if (block) {
+      if (
+        block === '---' ? /^(---|\.\.\.)\s*$/.test(line) : line.includes(block)
+      )
+        block = null
+      continue
+    }
+    if (fence) {
+      if (line.trim().startsWith(fence) && /^[`~]+$/.test(line.trim()))
+        fence = null
+      continue
+    }
+    if (match.index === 0 && /^\uFEFF?---\s*$/.test(line)) block = '---'
+    if (/^\s*%%/.test(line) && !line.trimStart().slice(2).includes('%%'))
+      block = '%%'
+    if (/^\s*<!--/.test(line) && !line.includes('-->')) block = '-->'
+    if (block) continue
+    fence = /^ {0,3}(`{3,}|~{3,})/.exec(line)?.[1]
+    if (fence) continue
+    if (/^##[ \t]+To read[ \t]*$/i.test(line)) {
+      if (at !== undefined)
+        throw Error('Keep a single To read heading in this note.')
+      at = match.index + line.length
+      continue
+    }
+    const entry = /^- \[.\] (.+) · \[\[.+#page=\d+\|Cited on p\. /.exec(
+      line,
+    )?.[1]
+    if (
+      entry &&
+      ((source && key(entry).endsWith(source)) ||
+        key(entry.replace(/ · \[(?:DOI|PubMed|arXiv)\]\([^)]+\)$/, '')) ===
+          body)
+    )
+      return
+  }
+  const heading = at === undefined
+  if (heading && fence)
+    throw Error('Close the code block in your note before saving.')
+  if (heading && block)
+    throw Error('Close the comment or frontmatter in your note before saving.')
+  if (heading) at = before.length
+  const gap =
+    before && !before.endsWith(nl + nl)
+      ? before.endsWith(nl)
+        ? nl
+        : nl + nl
+      : ''
+  let prefix = heading ? gap + '## To read' + nl + nl : nl + nl
+  if (!heading && before.startsWith(nl + nl, at)) {
+    at += 2 * nl.length
+    prefix = ''
+  }
+  const add = prefix + task.line + (before.startsWith(nl, at) ? '' : nl)
+  return { at, add, line: task.line, heading }
+}
+
+function readingListUndo(before, saved) {
+  const { line, heading } = saved
+  const nl = before.includes('\r\n') ? '\r\n' : '\n'
+  const add = saved.add.replace(/\r?\n/g, nl)
+  const start = before.indexOf(line),
+    end = start + line.length
+  if (
+    start < 0 ||
+    before.lastIndexOf(line) !== start ||
+    (start && before[start - 1] !== '\n') ||
+    (end < before.length && !before.startsWith(nl, end))
+  )
+    throw Error('The saved task changed. Edit it directly in your note.')
+  const at = start - add.indexOf(line)
+  if (
+    at >= 0 &&
+    before.startsWith(add, at) &&
+    (!heading || at + add.length === before.length)
+  )
+    return { at, remove: add.length }
+  // Keep the heading and any text the reader added around the original task.
+  return {
+    at: start,
+    remove: line.length + (end < before.length ? nl.length : 0),
+  }
+}
+
 class Marks {
   constructor(p) {
     this.p = p
@@ -2555,7 +3237,7 @@ class Marks {
     this.references = new ReferencePreview(this)
     p.addCommand({
       id: 'undo-removal',
-      name: 'Undo last highlight removal or restore',
+      name: 'Undo last reference save, highlight removal or restore',
       callback: () => this.undo(),
     })
     p.addCommand({
@@ -2620,6 +3302,8 @@ class Marks {
     this.bind(document)
     p.registerEvent(
       this.app.workspace.on('window-close', (_, win) => {
+        if (win?.document && this.references.returnPoint?.doc === win.document)
+          this.references.clearReturn()
         if (win?.document && this.references.active?.doc === win.document)
           this.references.close()
         if (win?.document) this.docs.delete(win.document)
@@ -2640,6 +3324,7 @@ class Marks {
     p.register(() => {
       this.dead = true
       this.references.close()
+      this.references.clearReturn()
       for (const panel of this.panels || []) panel.close()
       this.btn?.remove()
       for (const doc of this.docs)
@@ -3327,6 +4012,8 @@ class Marks {
       throw Error('Page not found in this PDF.')
     // Always scroll, even when PDF.js already reports this page as current.
     v.scrollPageIntoView({ pageNumber: page })
+    // An explicit page link may land on page one without a pagechanging event.
+    this.p?.progress?.visit(leaf, true)
     let mark
     if (token && /^[a-f0-9]{12}$/i.test(token)) {
       try {
@@ -3426,6 +4113,52 @@ class Marks {
       if (pdf) return this.note(pdf) === f ? pdf : null
     }
     return this.contextLeaf()?.view.file
+  }
+  saveReference(pdf, entry) {
+    return this.enqueue(async () => {
+      const note = this.note(pdf, true)
+      if (!note) throw Error('Use Continue reading to open the matching note.')
+      const task = readingTask(pdf, entry)
+      const saved = await this.editReadingList(pdf, note, (before) =>
+        readingListInsert(before, task),
+      )
+      if (!saved) return false
+      this.feedback('Saved for later', () =>
+        this.enqueue(() =>
+          this.editReadingList(pdf, note, (before) =>
+            readingListUndo(before, saved),
+          ),
+        ),
+      )
+      return true
+    })
+  }
+  async editReadingList(pdf, note, change) {
+    const ed = this.editor(note),
+      vault = this.app.vault
+    const before = ed ? ed.getValue() : await vault.read(note)
+    const patch = change(before)
+    if (!patch) return
+    const { at, add = '', remove = 0 } = patch
+    const check = (text) => {
+      if (
+        this.dead ||
+        this.note(pdf, true) !== note ||
+        this.editor(note) !== ed ||
+        text !== before
+      )
+        throw Error('The reading note changed. Please try again.')
+    }
+    if (ed) {
+      check(ed.getValue())
+      ed.replaceRange(add, ed.offsetToPos(at), ed.offsetToPos(at + remove))
+    } else {
+      await vault.process(note, (text) => {
+        check(text)
+        return text.slice(0, at) + add + text.slice(at + remove)
+      })
+    }
+    return patch
   }
   enqueue(job) {
     const result = (this.writes || Promise.resolve()).then(() => {

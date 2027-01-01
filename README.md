@@ -36,11 +36,17 @@ In Obsidian Desktop, go to **Settings → Community plugins → Browse**, search
 
 Click a local highlight to revise its color or note. If you edited a generated passage in Markdown, continue editing there so the plugin can preserve your changes.
 
-## Preview references without losing your place
+## Read without losing your place
+
+Click **Fig. 2** or **Table 1** to see a cropped preview with its caption. Click a detail to enlarge it, or choose **Zoom in** and scroll inside the card. Choose **Fit** to reset. The PDF stays in place.
+
+If you want the surrounding context, choose **Open page**. A small **Back to p. 6** button takes you back to where you were reading. This works for figures, tables and references.
 
 Click **[12]** in a PDF to read the reference as selectable text. A group like **[3–5, 8]** opens one card. Select **3**, **4**, **5** or **8** along the top to switch entries. With a number focused, use the left and right arrow keys to move through the group.
 
-Choose **Copy reference** to copy the entry or **Open page** to jump to its location in the PDF. If the text boundary is unclear, choose **View source** to inspect the original in the card. Press **Esc** to close it.
+Choose **Save** to add just the selected reference to **To read** in the paired note. The task includes a link to the page where you found it and a DOI, PubMed or arXiv link when available. Choose **Undo** to remove an accidental save. **Copy reference** still copies the original entry.
+
+If the crop or text is uncertain, use **View source** when offered. Press **Esc** to close the card. Scanned pages, unusual layouts or missing captions can limit previews. [See how previews work](./USER_GUIDE.md#preview-a-figure-or-table).
 
 Boann reads the current PDF locally, including numbered references in two-column layouts. It can show **DOI**, **PubMed**, **arXiv** and source links found in the entry or its embedded links. Only clicking an external link opens the website. Boann does not send your citations to a lookup service. For bracketed citations without a working link, it checks the final 16 pages. Scans and unusual numbering may prevent a match.
 
@@ -66,11 +72,11 @@ Click marked text in the PDF or use **Browse highlights**. The list also works f
 
 ![Quick guide showing Remove highlight, Undo and Restore.](./images/undo.png)
 
-**Undo last highlight removal or restore** remembers up to 20 actions in the current plugin session. Removed colors persist across restarts. Deleted excerpts do not appear under Removed. To protect hand edits, the plugin disables editing and deletion of cards whose text you have changed directly in Markdown. You can still hide their highlights.
+**Undo last reference save, highlight removal or restore** remembers up to 20 actions in the current plugin session. Removed colors persist across restarts. Deleted excerpts do not appear under Removed. To protect hand edits, the plugin disables editing and deletion of cards whose text you have changed directly in Markdown. You can still hide their highlights.
 
 ## Reading preferences
 
-Open **Settings → Boann → Reading**. Highlights now default to **22% opacity** so the text stays easy to read. Lower **Highlight opacity** for a lighter touch or set it to **36%** for the previous look. Turn off **Reference preview** if you prefer links to open directly.
+Open **Settings → Boann → Reading**. Highlights default to **22% opacity**. Lower **Highlight opacity** for a lighter touch or set it to **36%** for the previous look. Turn off **Reference and figure previews** if you prefer links to open directly.
 
 Boann remembers the last 50 papers in local storage for this vault on this device. Turn off **Remember reading progress** to clear the saved pages and stop recording them. You can also choose whether the note or PDF gets focus first and set a default category for new notes. Under **Zotero**, use **Check connection** to test the local API.
 
@@ -90,7 +96,13 @@ The [optional Windows helper](./windows/README.md) in the source repository open
 
 ## Privacy and backups
 
-There is no plugin account, payment, analytics or cloud backend. Search creates no persistent index. **Copy with source** writes the selected excerpt, comment and vault-relative PDF link to your system clipboard. Check for private comments before sharing. Network requests are read-only GET requests to Zotero Desktop on 127.0.0.1 port 23119 using system curl. The plugin reads personal-library attachment metadata, requests file locations, reads selected PDF files outside the vault to copy them, and imports annotations. It does not request API credentials or contact an AI service. Your own vault sync provider may upload the resulting files.
+Boann runs locally without an account, analytics or a cloud backend. Your vault sync provider may upload files you add to the vault.
+
+### Why Boann needs desktop access
+
+- **Files.** Boann lists vault files to pair PDFs with notes, including notes you moved. It reads the PDFs you select from outside the vault to make local copies. Highlight search reads matching notes and annotation files without creating a persistent index.
+- **System commands.** Boann runs the system `curl` tool to read attachment details, file locations and annotations from Zotero Desktop at `127.0.0.1:23119`. These are read-only GET requests. No API key is needed. On macOS, system utilities also open Script Editor, check the reader app and check whether Zotero is running during setup or restore.
+- **Clipboard.** **Copy reference** writes the selected reference. **Copy with source** writes the excerpt, comment and vault-relative PDF link. Review private comments before sharing. Boann does not read the clipboard.
 
 **Optional Mac setup** opens a temporary local script in Script Editor. Running it exports a reader to your user Applications folder. With Zotero closed, Boann checks the default profile under ~/Library/Application Support/Zotero, saves only the previous PDF reader preference in .boann-pdf-reader.json and updates that preference in prefs.js. It leaves the system PDF default and Zotero library untouched. To undo, quit Zotero and use **Set up → Restore** before removing Boann. Each open passes a random ID to Obsidian. A private file in ~/Library/Caches/Boann holds the selected PDF path until read. Abandoned requests expire after five minutes and are cleared on the next open in that vault.
 
@@ -116,6 +128,8 @@ Before updating or uninstalling, back up your PDFs, notes and the `.obsidian/plu
 - [OpenAI Codex](https://github.com/codex) assisted with plugin development, testing, documentation and release preparation.
 
 ## Development
+
+See [Contributing to Boann](./CONTRIBUTING.md) for bug reports, test commands and the review checklist.
 
 The unbundled main.js is the runtime source. There is no build step or package installation. Run 'node --test' with Node.js 20 or later. Tests use synthetic data by default. The cover and launcher diagram have editable SVG sources in `images/`. The diagrams use fictional examples.
 
