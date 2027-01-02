@@ -1,22 +1,22 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1040" height="430" viewBox="0 0 1040 430" role="img" aria-labelledby="heading description">
 <title id="heading">Boann download history</title>
-<desc id="description">GitHub downloads on record as of 2027-01-01 UTC. main.js 53. Desktop ZIP 17. Counts include updates, automated checks and repeat downloads.</desc>
+<desc id="description">GitHub downloads on record as of 2027-01-02 UTC. main.js 59. Desktop ZIP 17. Counts include updates, automated checks and repeat downloads.</desc>
 <rect width="1040" height="430" fill="#faf8f1" rx="18"/>
 <g font-family="Segoe UI,Arial,sans-serif">
 <text x="36" y="50" font-size="32" font-weight="500" fill="#182f46" text-anchor="start" font-family="Georgia,serif">Release downloads</text>
-<text x="1004" y="47" font-size="17" font-weight="400" fill="#526575" text-anchor="end" >GitHub  /  2027-01-01 UTC</text>
+<text x="1004" y="47" font-size="17" font-weight="400" fill="#526575" text-anchor="end" >GitHub  /  2027-01-02 UTC</text>
 <rect x="36" y="78" width="472" height="267" rx="14" fill="#fffefa" stroke="#e3dfd4"/>
 <text x="60" y="114" font-size="19" font-weight="600" fill="#13796e" text-anchor="start" >Plugin file · main.js</text>
-<text x="60" y="161" font-size="39" font-weight="600" fill="#182f46" text-anchor="start" >53</text>
+<text x="60" y="161" font-size="39" font-weight="600" fill="#182f46" text-anchor="start" >59</text>
 <text x="82" y="197" font-size="15" font-weight="400" fill="#526575" text-anchor="end" >60</text>
 <path d="M94 192H476" stroke="#dddcd3"/>
 <text x="82" y="295" font-size="15" font-weight="400" fill="#526575" text-anchor="end" >0</text>
 <path d="M94 290H476" stroke="#dddcd3"/>
-<polyline points="94.00,276.93 189.50,249.17 285.00,219.77 380.50,211.60 476.00,203.43" fill="none" stroke="#13796e" stroke-width="3" stroke-linejoin="round"/>
+<polyline points="94.00,276.93 170.40,249.17 246.80,219.77 323.20,211.60 399.60,203.43 476.00,193.63" fill="none" stroke="#13796e" stroke-width="3" stroke-linejoin="round"/>
 <text x="94" y="323" font-size="15" font-weight="400" fill="#526575" text-anchor="start" >2026-12-28</text>
-<text x="476" y="323" font-size="15" font-weight="400" fill="#526575" text-anchor="end" >2027-01-01</text>
-<circle cx="476.00" cy="203.43" r="10" fill="#13796e" opacity=".14"/>
-<circle cx="476.00" cy="203.43" r="5" fill="#13796e"/>
+<text x="476" y="323" font-size="15" font-weight="400" fill="#526575" text-anchor="end" >2027-01-02</text>
+<circle cx="476.00" cy="193.63" r="10" fill="#13796e" opacity=".14"/>
+<circle cx="476.00" cy="193.63" r="5" fill="#13796e"/>
 <rect x="532" y="78" width="472" height="267" rx="14" fill="#fffefa" stroke="#e3dfd4"/>
 <text x="556" y="114" font-size="19" font-weight="600" fill="#ad6c13" text-anchor="start" >Desktop ZIP</text>
 <text x="556" y="161" font-size="39" font-weight="600" fill="#182f46" text-anchor="start" >17</text>
@@ -24,11 +24,11 @@
 <path d="M590 192H972" stroke="#dddcd3"/>
 <text x="578" y="295" font-size="15" font-weight="400" fill="#526575" text-anchor="end" >0</text>
 <path d="M590 290H972" stroke="#dddcd3"/>
-<polyline points="590.00,280.20 685.50,276.93 781.00,263.87 876.50,263.87 972.00,262.23" fill="none" stroke="#ad6c13" stroke-width="3" stroke-linejoin="round"/>
+<polyline points="590.00,280.20 666.40,276.93 742.80,263.87 819.20,263.87 895.60,262.23 972.00,262.23" fill="none" stroke="#ad6c13" stroke-width="3" stroke-linejoin="round"/>
 <text x="590" y="323" font-size="15" font-weight="400" fill="#526575" text-anchor="start" >2026-12-28</text>
-<text x="972" y="323" font-size="15" font-weight="400" fill="#526575" text-anchor="end" >2027-01-01</text>
+<text x="972" y="323" font-size="15" font-weight="400" fill="#526575" text-anchor="end" >2027-01-02</text>
 <circle cx="972.00" cy="262.23" r="10" fill="#ad6c13" opacity=".14"/>
 <circle cx="972.00" cy="262.23" r="5" fill="#ad6c13"/>
-<text x="36" y="379" font-size="18" font-weight="600" fill="#182f46" text-anchor="start" >Cumulative counts across releases · 5 daily snapshots</text>
+<text x="36" y="379" font-size="18" font-weight="600" fill="#182f46" text-anchor="start" >Cumulative counts across releases · 6 daily snapshots</text>
 <text x="36" y="407" font-size="16" font-weight="400" fill="#526575" text-anchor="start" >File requests include updates, repeat downloads and automated checks. One person can download more than once.</text>
 </g></svg>
